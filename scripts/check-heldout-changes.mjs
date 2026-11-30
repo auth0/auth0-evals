@@ -20,7 +20,8 @@ const SPLITS_FILE = 'eval-splits.json';
 const EVALS_DIR = 'src/evals';
 
 /**
- * Returns one warning per changed path that sits inside a held-out eval's directory.
+ * Returns one warning per changed path that sits inside a held-out eval's directory, and one when
+ * the split file itself changes.
  *
  * @param {string[]} changedPaths - Repo-relative paths, e.g. `apps/auth0-evals/src/evals/passkeys/react/graders.ts`.
  * @param {import('@a0/evals-core').SplitFile} splitFile - The parsed split file.
@@ -34,7 +35,12 @@ export function heldoutWarnings(changedPaths, splitFile, evals, frameworkRoot) {
     .map((e) => ({ eval: e, dir: `${join(frameworkRoot, e.path)}/` }));
 
   const warnings = [];
+  const splitFilePath = `${frameworkRoot}/${SPLITS_FILE}`;
   for (const path of changedPaths) {
+    if (path === splitFilePath) {
+      warnings.push(`${path} decides which evals are held out. Check that no family was relabelled to fit a result.`);
+      continue;
+    }
     const match = heldoutDirs.find(({ dir }) => path.startsWith(dir));
     if (match) {
       warnings.push(

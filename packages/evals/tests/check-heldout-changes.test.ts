@@ -47,4 +47,10 @@ describe('heldoutWarnings', () => {
   it('ignores files outside any eval directory', () => {
     expect(heldoutWarnings(['packages/evals/src/cli/run.ts', 'README.md'], splitFile, evals, ROOT)).toEqual([]);
   });
+
+  it('warns when the split file itself changes, since that relabels which evals are held out', () => {
+    const warnings = heldoutWarnings(['apps/auth0-evals/eval-splits.json'], splitFile, evals, ROOT);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('eval-splits.json');
+  });
 });

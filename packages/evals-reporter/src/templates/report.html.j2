@@ -257,8 +257,14 @@
 
 {# ── recommendations ─────────────────────────────────────────────────────── #}
 
-{% macro render_recommendations(recs) %}
-{% if recs is null %}
+{% macro render_recommendations(recs, split) %}
+{% if recs is null and split == 'heldout' %}
+{# Held-out evals skip recommendations on purpose: advice from a held-out failure would feed that eval back into tuning. #}
+<div class="rec-panel rec-panel--skipped">
+  <div class="rec-skipped-title">Recommendations are not generated for held-out evals</div>
+  <div class="rec-skipped-note">A held-out failure must not turn into advice on changing a skill, or the eval stops being a fair check.</div>
+</div>
+{% elif recs is null %}
 {# null means generation was turned off, which is neither an empty list nor a failed
    run, so it gets its own panel instead of either of those. #}
 <div class="rec-panel rec-panel--skipped">
@@ -416,7 +422,7 @@
     <div class="tab-panel">{{ render_judge(judge_graders) }}</div>
     <div class="tab-panel">{{ render_turn_metrics(result.turn_metrics) }}</div>
     <div class="tab-panel">{{ render_session_trace(result.session_trace) }}</div>
-    <div class="tab-panel">{{ render_recommendations(result.recommendations) }}</div>
+    <div class="tab-panel">{{ render_recommendations(result.recommendations, result.split) }}</div>
   </div>
   {% else %}
   {{ render_graders(graders_list) }}

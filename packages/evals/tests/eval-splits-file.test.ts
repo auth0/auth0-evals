@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { discoverEvals, loadSplitFile, validateSplitFile } from '@a0/evals-core';
@@ -30,5 +31,11 @@ describe('apps/auth0-evals/eval-splits.json', () => {
     const actual = evals.filter((e) => file.families[e.category] === 'heldout').length;
     expect(expected).toBeGreaterThan(0);
     expect(actual).toBe(expected);
+  });
+
+  it('is copied into the sandbox image, which loads it from the configured splitsFile', () => {
+    // The container loads the split file as the host does; without it every sandboxed run fails.
+    const dockerfile = readFileSync(join(APP_ROOT, '../../docker/Dockerfile'), 'utf-8');
+    expect(dockerfile).toMatch(/^COPY .*apps\/auth0-evals\/eval-splits\.json/m);
   });
 });

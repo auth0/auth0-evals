@@ -64,6 +64,7 @@ COPY --from=builder /build/packages/evals-reporter/package.json packages/evals-r
 COPY --from=builder /build/apps/auth0-evals/dist/ apps/auth0-evals/dist/
 COPY --from=builder /build/apps/auth0-evals/package.json apps/auth0-evals/package.json
 COPY --from=builder /build/apps/auth0-evals/eval.config.js apps/auth0-evals/eval.config.js
+COPY apps/auth0-evals/eval-splits.json apps/auth0-evals/eval-splits.json
 COPY apps/auth0-evals/src/evals/ apps/auth0-evals/src/evals/
 COPY apps/auth0-evals/skills/ apps/auth0-evals/skills/
 

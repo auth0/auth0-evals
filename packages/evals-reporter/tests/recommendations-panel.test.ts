@@ -94,6 +94,17 @@ describe('renderHtml — recommendations panel', () => {
     expect(body).toMatch(/<label class="tab-label" for="tab-r-[^"]*">Recommendations<\/label>/);
   });
 
+  it('says a held-out eval has no recommendations on purpose, not that generation was turned off', () => {
+    // Held-out results skip recommendations so a held-out failure can't feed tuning. Telling the
+    // reader generation was "turned off for this run" would send them to a config flag.
+    const heldout = result('gpt-5.2', undefined, { recommendations: null, split: 'heldout' });
+    const body = renderHtml([heldout], '2024-01-01 00:00');
+    expect(body).toContain('rec-panel--skipped');
+    expect(body).toContain('Recommendations are not generated for held-out evals');
+    expect(body).not.toContain('recommendations.enabled: false');
+    expect(body).not.toContain('turned off for this run');
+  });
+
   it('keeps the Recommendations tab hidden and the panel absent when the field is absent', () => {
     // Older results and baselines have no field at all; that must not read as "turned off".
     const withMetrics = result('gpt-5.2', undefined, {
