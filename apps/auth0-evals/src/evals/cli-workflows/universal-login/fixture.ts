@@ -1,4 +1,4 @@
-import { defineFixture } from '@a0/evals-graders';
+import { changedKeys, defineFixture, sameValue } from '@a0/evals-graders';
 import type { ManagementApi } from '@a0/evals-graders';
 
 // Universal Login settings are tenant-wide, so nothing here is run-owned. Seed
@@ -86,32 +86,6 @@ const THEME = {
   },
 };
 
-/** Tenant settings fields cleanup puts back if the run changed them. */
-const TENANT_FIELDS = [
-  'friendly_name',
-  'picture_url',
-  'support_email',
-  'support_url',
-  'session_lifetime',
-  'idle_session_lifetime',
-  'ephemeral_session_lifetime',
-  'idle_ephemeral_session_lifetime',
-  'enabled_locales',
-  'default_audience',
-  'default_directory',
-  'default_redirection_uri',
-  'allowed_logout_urls',
-  'session_cookie',
-  'sessions',
-  'sandbox_version',
-  'oidc_logout',
-  'flags',
-  'error_page',
-  'change_password',
-  'guardian_mfa_page',
-  'device_flow',
-] as const;
-
 const BRANDING_FIELDS = ['colors', 'logo_url', 'favicon_url', 'font'] as const;
 
 export interface Snapshot {
@@ -125,6 +99,8 @@ export interface Snapshot {
   branding: Record<string, unknown>;
   /** Tenant settings, without `universal_login`, which mirrors `/branding` colors. */
   tenant: Record<string, unknown>;
+  /** The Universal Login page template, or null when there is none. */
+  template: string | null;
 }
 
 interface Saved {
@@ -134,6 +110,7 @@ interface Saved {
   theme: Record<string, unknown> | null;
   branding: Record<string, unknown>;
   tenant: Record<string, unknown>;
+  template: string | null;
 }
 
 async function readText(mgmt: ManagementApi, screen: Screen): Promise<Record<string, string>> {
@@ -144,35 +121,30 @@ async function readText(mgmt: ManagementApi, screen: Screen): Promise<Record<str
 const putText = (mgmt: ManagementApi, screen: Screen, text: Record<string, string>) =>
   mgmt.put(`prompts/${screen}/custom-text/en`, Object.keys(text).length > 0 ? { [screen]: text } : {});
 
-/** The default theme, or null when the tenant has none (the API answers 404). */
-async function readTheme(mgmt: ManagementApi): Promise<Record<string, unknown> | null> {
-  return mgmt.get<Record<string, unknown>>('branding/themes/default').catch((e: unknown) => {
+/** The body at `path`, or null when the API answers 404 for exactly that GET. */
+async function getOrNull<T>(mgmt: ManagementApi, path: string): Promise<T | null> {
+  return mgmt.get<T>(path).catch((e: unknown) => {
     const err = e as { name?: unknown; status?: unknown; method?: unknown; path?: unknown } | null | undefined;
-    // Only a GET 404 on this exact path means "no theme". A 404 from the token endpoint does not.
-    if (
-      err?.name === 'ManagementApiError' &&
-      err.status === 404 &&
-      err.method === 'GET' &&
-      err.path === 'branding/themes/default'
-    )
+    // Only a GET 404 on this exact path means "not set". A 404 from the token endpoint does not.
+    if (err?.name === 'ManagementApiError' && err.status === 404 && err.method === 'GET' && err.path === path)
       return null;
     throw e;
   });
 }
 
-// Compares values by content, so a different key order in the API response is not a difference.
-const canonical = (v: unknown): unknown =>
-  Array.isArray(v)
-    ? v.map(canonical)
-    : v && typeof v === 'object'
-      ? Object.fromEntries(
-          Object.entries(v)
-            .sort(([a], [b]) => a.localeCompare(b))
-            .map(([k, x]) => [k, canonical(x)]),
-        )
-      : v;
+/** The default theme, or null when the tenant has none. */
+const readTheme = (mgmt: ManagementApi) => getOrNull<Record<string, unknown>>(mgmt, 'branding/themes/default');
 
-const sameValue = (a: unknown, b: unknown) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
+const TEMPLATE_PATH = 'branding/templates/universal-login';
+
+/**
+ * The Universal Login page template (HTML), or null when the tenant has none. The API reads it as
+ * `{ body }` but takes it back as `{ template }` on PUT.
+ */
+async function readTemplate(mgmt: ManagementApi): Promise<string | null> {
+  const res = await getOrNull<{ body?: string }>(mgmt, TEMPLATE_PATH);
+  return res?.body ?? null;
+}
 
 const pick = (obj: Record<string, unknown>, keys: readonly string[]) =>
   Object.fromEntries(keys.filter((k) => obj[k] !== undefined).map((k) => [k, obj[k]]));
@@ -188,10 +160,16 @@ async function restoreChanged(mgmt: ManagementApi, path: string, saved: Record<s
   if (Object.keys(changed).length > 0) await mgmt.patch(path, changed);
 }
 
+/** All tenant settings, without `universal_login`, which mirrors `/branding` colors and is restored with it. */
+async function readTenantSettings(mgmt: ManagementApi): Promise<Record<string, unknown>> {
+  const tenant = await mgmt.get<Record<string, unknown>>('tenants/settings');
+  delete tenant.universal_login;
+  return tenant;
+}
+
 /** Names of the tenant settings fields that still differ from the saved values. Values are not reported. */
 async function tenantFieldsStillChanged(mgmt: ManagementApi, saved: Record<string, unknown>): Promise<string[]> {
-  const current = await mgmt.get<Record<string, unknown>>('tenants/settings');
-  return TENANT_FIELDS.filter((key) => !sameValue(current[key], saved[key]));
+  return changedKeys(await readTenantSettings(mgmt), saved);
 }
 
 async function restore(mgmt: ManagementApi, saved: Saved): Promise<void> {
@@ -221,6 +199,16 @@ async function restore(mgmt: ManagementApi, saved: Saved): Promise<void> {
     ],
     ['classic branding', () => restoreChanged(mgmt, 'branding', saved.branding)],
     ['tenant settings', () => restoreChanged(mgmt, 'tenants/settings', saved.tenant)],
+    [
+      'page template',
+      async () => {
+        const current = await readTemplate(mgmt);
+        if (current === saved.template) return;
+        // A run that created a template removes it; a run that changed or deleted one gets it back.
+        if (saved.template === null) await mgmt.delete(TEMPLATE_PATH);
+        else await mgmt.put(TEMPLATE_PATH, { template: saved.template });
+      },
+    ],
   ];
   const results = await Promise.all(
     steps.map(async ([name, run]) => {
@@ -267,7 +255,8 @@ export default defineFixture({
       },
       theme,
       branding: pick(await mgmt.get<Record<string, unknown>>('branding'), BRANDING_FIELDS),
-      tenant: pick(await mgmt.get<Record<string, unknown>>('tenants/settings'), TENANT_FIELDS),
+      tenant: await readTenantSettings(mgmt),
+      template: await readTemplate(mgmt),
     };
 
     try {
@@ -297,8 +286,6 @@ export default defineFixture({
   },
 
   async snapshot({ mgmt }) {
-    const tenant = await mgmt.get<Record<string, unknown>>('tenants/settings');
-    delete tenant.universal_login;
     return {
       prompts: await mgmt.get<Record<string, unknown>>('prompts'),
       text: {
@@ -308,7 +295,8 @@ export default defineFixture({
       },
       theme: await readTheme(mgmt),
       branding: await mgmt.get<Record<string, unknown>>('branding'),
-      tenant,
+      tenant: await readTenantSettings(mgmt),
+      template: await readTemplate(mgmt),
     } satisfies Snapshot;
   },
 

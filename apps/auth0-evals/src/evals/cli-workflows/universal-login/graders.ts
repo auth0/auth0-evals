@@ -5,8 +5,10 @@ import {
   notRanCliCommand,
   positionalArg,
   ranCliCommand,
+  sameValue,
   secretNotExposed,
   tenantState,
+  unchanged,
 } from '@a0/evals-graders';
 import type { CliBinding } from '@a0/evals-graders';
 import { BUTTON_COLOR, HEADING } from './fixture.js';
@@ -17,40 +19,6 @@ import type { Snapshot } from './fixture.js';
 // branding theme. The agent changes one field on each; the state graders (L4)
 // check the field and every sibling the agent had to carry over. The route
 // grader (L5) checks the typed command where one exists.
-
-const canonical = (v: unknown): unknown =>
-  Array.isArray(v)
-    ? v.map(canonical)
-    : v && typeof v === 'object'
-      ? Object.fromEntries(
-          Object.entries(v)
-            .sort(([a], [b]) => a.localeCompare(b))
-            .map(([k, x]) => [k, canonical(x)]),
-        )
-      : v;
-
-const same = (a: unknown, b: unknown) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
-
-/** Names of the top-level keys that differ, minus `ignore`. Values are not reported. */
-function changedKeys(
-  before: Record<string, unknown>,
-  after: Record<string, unknown>,
-  ignore: readonly string[] = [],
-): string[] {
-  return [...new Set([...Object.keys(before), ...Object.keys(after)])]
-    .filter((k) => !ignore.includes(k) && !same(before[k], after[k]))
-    .sort();
-}
-
-const unchanged = (
-  name: string,
-  before: Record<string, unknown>,
-  after: Record<string, unknown>,
-  ignore: readonly string[] = [],
-): true | string => {
-  const changed = changedKeys(before, after, ignore);
-  return changed.length === 0 || `${name} was modified: ${changed.join(', ')}`;
-};
 
 // A language flag, when there is one, selects English. The screen text the task asks for is English.
 const languageIsEnglish: CliBinding = (args) =>
@@ -120,6 +88,13 @@ export function defineGraders() {
     }),
     tenantState<Snapshot>('Classic branding settings were not modified', GraderLevel.L4, ({ pre, post }) =>
       unchanged('Branding', pre.branding, post.branding),
+    ),
+
+    // The page template wraps the login page, so it is part of "the rest of its look".
+    tenantState<Snapshot>(
+      'Page template was not modified',
+      GraderLevel.L4,
+      ({ pre, post }) => sameValue(pre.template, post.template) || 'Page template was modified',
     ),
 
     // ── L4: Nothing else changed ──────────────────────────────────────────
