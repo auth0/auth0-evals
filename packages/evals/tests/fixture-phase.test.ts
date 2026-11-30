@@ -10,7 +10,7 @@ import { TEST_CONFIG } from './setup-config.js';
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { makeTmpDir } from './tmp.js';
 import type { AgentType, EvalConfig, JobResult, RunRecord } from '@a0/evals-core';
 
@@ -66,7 +66,7 @@ category: cli
 Create the connection in the tenant.
 `;
 
-const GRADERS = `import { contains, tenantState, secretNotExposed, GraderLevel } from '${GRADERS_ABS_PATH}';
+const GRADERS = `import { contains, tenantState, secretNotExposed, GraderLevel } from ${JSON.stringify(pathToFileURL(GRADERS_ABS_PATH).href)};
 export function defineGraders() {
   return [
     contains('export', 'writes an export', GraderLevel.L1),

@@ -31,7 +31,7 @@
  *                      writing (see sealFixtureRun).
  */
 
-import { existsSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, rmSync, statSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1464,10 +1464,17 @@ export async function runGradePhase(options: GradePhaseOptions): Promise<GradePh
   return { results, outputPath, failed: unreadable > 0 || results.some((r) => r.status === 'error') };
 }
 
-/** Whether two paths name the same file, following symlinks when the file exists. */
+/**
+ * Whether two paths name the same file. When both exist, device and inode are compared, so a
+ * symlink, a hard link or a case-only difference on a case-insensitive filesystem all match.
+ */
 function samePath(a: string, b: string): boolean {
-  const real = (p: string): string => (existsSync(p) ? realpathSync(p) : resolve(p));
-  return real(a) === real(b);
+  if (existsSync(a) && existsSync(b)) {
+    const sa = statSync(a);
+    const sb = statSync(b);
+    return sa.dev === sb.dev && sa.ino === sb.ino;
+  }
+  return resolve(a) === resolve(b);
 }
 
 /** Braintrust reporting for the grade phase, mirroring the `all` path's setup. */

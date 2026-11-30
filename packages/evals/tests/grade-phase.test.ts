@@ -8,9 +8,9 @@
 
 import { TEST_CONFIG } from './setup-config.js';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, linkSync, readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { writeRunArtifact, readRunArtifact, findRunArtifacts, logger, setFrameworkConfig } from '@a0/evals-core';
 import type { JobResult, RunArtifact, RunRecord } from '@a0/evals-core';
 import { agentJobIdentity, buildJobList, loadPreviousJudges, runGradePhase, selectArtifacts } from '../src/cli/run.js';
@@ -282,7 +282,7 @@ function makeRegradeRoot(judges: JudgeSpec[]): string {
     .join(',\n    ');
   writeFileSync(
     join(dir, 'graders.ts'),
-    `import { contains, judge, GraderLevel } from '${GRADERS_ABS_PATH}';
+    `import { contains, judge, GraderLevel } from ${JSON.stringify(pathToFileURL(GRADERS_ABS_PATH).href)};
 export function defineGraders() {
   return [
     contains('Auth0Provider', { level: GraderLevel.L1 }),
@@ -627,6 +627,31 @@ describe('runGradePhase — regrade only changed judges', () => {
       }),
     );
     expect(outcome).toEqual({ results: [], outputPath: undefined, failed: true });
+    expect(errors.mock.calls.flat().join('\n')).toContain('is also a --previous-results file');
+    expect(judgeRequests).toEqual([]);
+    expect(readFileSync(first.outputPath, 'utf-8')).toBe(before);
+  });
+
+  it('refuses an output that is a hard link to a previous results file', async () => {
+    const root = makeRegradeRoot(threeJudges);
+    const artifacts = join(root, 'art');
+    writeAgentArtifact(artifacts);
+    const first = await regrade(root, artifacts, 'first.json');
+    const before = readFileSync(first.outputPath, 'utf-8');
+    linkSync(first.outputPath, join(root, 'linked.json'));
+
+    judgeRequests = [];
+    const errors = vi.spyOn(logger, 'error').mockImplementation(() => {});
+    const outcome = await runGradePhase(
+      options(root, artifacts, {
+        registry: [regradeConfig],
+        outputOverride: 'linked.json',
+        judges: 'changed',
+        previousJudges: loadJudgeVerdicts([first.outputPath]).verdicts,
+        previousResults: [first.outputPath],
+      }),
+    );
+    expect(outcome.failed).toBe(true);
     expect(errors.mock.calls.flat().join('\n')).toContain('is also a --previous-results file');
     expect(judgeRequests).toEqual([]);
     expect(readFileSync(first.outputPath, 'utf-8')).toBe(before);
