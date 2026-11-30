@@ -105,6 +105,7 @@ A low score points at one of three fixes: findability, content quality, or code 
 ## Weight changes require a sensitivity check
 
 Every past reshuffle was justified by the one case that broke, never checked against evals that weren't. Before merge: re-score existing results under old vs. new weights, report which evals change letter grade. No grade change = cosmetic, say so. Every result is stamped with the weight-vector version that scored it.
+
 ## Tuning and held-out
 
 Every eval family is labelled tuning or held-out in `apps/auth0-evals/eval-splits.json`, and every result records its label in `split` (see [ADDING_EVALS](ADDING_EVALS.md#tuning-or-held-out)).
@@ -113,3 +114,5 @@ Every eval family is labelled tuning or held-out in `apps/auth0-evals/eval-split
 - Held-out is the clean check: nobody tuned against those evals, so a held-out score that holds up is evidence a change carries over. A tuning score that rises only shows the change fixed what it targeted.
 - Results with no `split` (from a run without a split file) are reported as "Unlabelled", on their own.
 - Error results count as runs but not in the mean pass rate.
+- Held-out results carry no recommendations (`recommendations` is `null`). Advice on fixing a skill from a held-out failure would feed that eval back into tuning.
+- A pull request that changes a file inside a held-out eval gets a CI warning (`heldout-check` job, `scripts/check-heldout-changes.mjs`) so its reviewer checks the change is not tuning against it.

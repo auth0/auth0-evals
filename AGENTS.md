@@ -124,6 +124,16 @@ For MCP-only evals (agent replies with text, no files written): use `source: 're
 
 ---
 
+## Tuning and held-out evals
+
+Every eval family is tuning or held-out; the held-out families are listed in `apps/auth0-evals/eval-splits.json`. Held-out evals are the check that a change works on evals nobody tuned against, so:
+
+- When editing a skill, prompt or grader, do not read a held-out eval's `PROMPT.md`, `graders.ts` or results, and do not fix against its failures. Use tuning evals.
+- A held-out score is fine to report; its individual failures are not tuning input.
+- Runs select tuning evals by default (`--split tuning`). Use `--split heldout` or `--split all` only for the held-out check.
+
+---
+
 ## Linting & formatting
 
 Run `npm run lint` and `npm run format` before committing. Always run in the current working directory — not in other git worktrees.
