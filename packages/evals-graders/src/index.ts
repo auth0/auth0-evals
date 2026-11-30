@@ -21,7 +21,7 @@ export { defineFixture, MIN_SECRET_LENGTH } from './fixture.js';
 export type { FixtureDef, FixtureContext, ManagementApi } from './fixture.js';
 
 // Before/after comparison helpers for tenant-state graders and fixtures
-export { canonical, sameValue, changedKeys, unchanged } from './compare.js';
+export { canonical, sameValue, changedKeys, addedPaths, changedPaths, restorePatch, unchanged } from './compare.js';
 
 // Grader factory functions
 export {

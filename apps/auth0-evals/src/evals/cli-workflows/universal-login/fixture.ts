@@ -1,4 +1,4 @@
-import { changedKeys, defineFixture, sameValue } from '@a0/evals-graders';
+import { addedPaths, changedPaths, defineFixture, restorePatch, sameValue } from '@a0/evals-graders';
 import type { ManagementApi } from '@a0/evals-graders';
 
 // Universal Login settings are tenant-wide, so nothing here is run-owned. Seed
@@ -111,6 +111,13 @@ interface Saved {
   branding: Record<string, unknown>;
   tenant: Record<string, unknown>;
   template: string | null;
+  /**
+   * Tenant settings paths (see `addedPaths`) that seeding itself added. Setting the login experience
+   * adds `flags.new_universal_login_experience_enabled` on a fresh tenant, and a PATCH cannot remove
+   * an entry, so cleanup neither restores nor reports these. A value that seeding only changed is
+   * not in this list: cleanup puts it back and reports it if it stays different.
+   */
+  derived: string[];
 }
 
 async function readText(mgmt: ManagementApi, screen: Screen): Promise<Record<string, string>> {
@@ -167,9 +174,18 @@ async function readTenantSettings(mgmt: ManagementApi): Promise<Record<string, u
   return tenant;
 }
 
-/** Names of the tenant settings fields that still differ from the saved values. Values are not reported. */
-async function tenantFieldsStillChanged(mgmt: ManagementApi, saved: Record<string, unknown>): Promise<string[]> {
-  return changedKeys(await readTenantSettings(mgmt), saved);
+/** Tenant settings paths the run changed: those that differ from the saved values, minus the ones seeding changed. */
+async function runChangedTenantPaths(mgmt: ManagementApi, saved: Saved): Promise<string[]> {
+  return changedPaths(saved.tenant, await readTenantSettings(mgmt)).filter((p) => !saved.derived.includes(p));
+}
+
+/**
+ * Puts back the tenant settings the run changed, one entry at a time (see `restorePatch`). An entry
+ * the run added cannot be removed by a PATCH; the read-back after cleanup reports it by name.
+ */
+async function restoreTenantSettings(mgmt: ManagementApi, saved: Saved): Promise<void> {
+  const patch = restorePatch(saved.tenant, await readTenantSettings(mgmt), saved.derived);
+  if (Object.keys(patch).length > 0) await mgmt.patch('tenants/settings', patch);
 }
 
 async function restore(mgmt: ManagementApi, saved: Saved): Promise<void> {
@@ -198,7 +214,6 @@ async function restore(mgmt: ManagementApi, saved: Saved): Promise<void> {
       },
     ],
     ['classic branding', () => restoreChanged(mgmt, 'branding', saved.branding)],
-    ['tenant settings', () => restoreChanged(mgmt, 'tenants/settings', saved.tenant)],
     [
       'page template',
       async () => {
@@ -210,18 +225,19 @@ async function restore(mgmt: ManagementApi, saved: Saved): Promise<void> {
       },
     ],
   ];
-  const results = await Promise.all(
-    steps.map(async ([name, run]) => {
-      try {
-        await run();
-        return undefined;
-      } catch (e) {
-        // Only the HTTP status is reported. The full error can quote a request body.
-        const status = /\b[45]\d\d\b/.exec(String(e))?.[0];
-        return status ? `${name} (${status})` : name;
-      }
-    }),
-  );
+  const attempt = async ([name, run]: [string, () => Promise<unknown>]): Promise<string | undefined> => {
+    try {
+      await run();
+      return undefined;
+    } catch (e) {
+      // Only the HTTP status is reported. The full error can quote a request body.
+      const status = /\b[45]\d\d\b/.exec(String(e))?.[0];
+      return status ? `${name} (${status})` : name;
+    }
+  };
+  const results = await Promise.all(steps.map(attempt));
+  // Tenant settings go last: restoring the login experience above can change a setting that this step compares.
+  results.push(await attempt(['tenant settings', () => restoreTenantSettings(mgmt, saved)]));
   const failures = results.filter((f): f is string => f !== undefined);
   const problems: string[] = [];
   if (failures.length > 0) problems.push(`${failures.length} restore writes failed: ${failures.join(', ')}`);
@@ -229,7 +245,7 @@ async function restore(mgmt: ManagementApi, saved: Saved): Promise<void> {
   // A write can succeed and still leave a field unchanged, or the run may have set a field that
   // was unset before, which a PATCH cannot clear. Read the settings back so that surfaces here.
   try {
-    const still = await tenantFieldsStillChanged(mgmt, saved.tenant);
+    const still = await runChangedTenantPaths(mgmt, saved);
     if (still.length > 0) problems.push(`tenant settings still differ from the saved values: ${still.join(', ')}`);
   } catch (e) {
     const status = /\b[45]\d\d\b/.exec(String(e))?.[0];
@@ -257,6 +273,7 @@ export default defineFixture({
       branding: pick(await mgmt.get<Record<string, unknown>>('branding'), BRANDING_FIELDS),
       tenant: await readTenantSettings(mgmt),
       template: await readTemplate(mgmt),
+      derived: [],
     };
 
     try {
@@ -266,9 +283,14 @@ export default defineFixture({
       const seeded = theme
         ? await mgmt.patch<Record<string, unknown>>(`branding/themes/${String(theme.themeId)}`, THEME)
         : await mgmt.post<Record<string, unknown>>('branding/themes', THEME);
+      saved.derived = addedPaths(saved.tenant, await readTenantSettings(mgmt));
       return { saved, themeId: String(seeded.themeId) };
     } catch (e) {
       // Cleanup only sees `seeded` when seed returns, so undo here.
+      saved.derived = await readTenantSettings(mgmt).then(
+        (now) => addedPaths(saved.tenant, now),
+        () => [],
+      );
       const restoreFailure = await restore(mgmt, saved).then(
         () => undefined,
         (restoreError: unknown) => ({ restoreError }),
