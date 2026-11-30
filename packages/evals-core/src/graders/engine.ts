@@ -26,11 +26,12 @@ import { compileExecutor } from './executors/compile.js';
 import { tenantStateExecutor } from './executors/tenant-state.js';
 import { secretNotExposedExecutor } from './executors/secret-not-exposed.js';
 import type { SecretExposure } from './secret-exposure.js';
+import type { JudgeVerdicts } from './executors/types.js';
 
 import { JUDGE_DEFAULT_MAX_TOKENS } from './llm-judge.js';
 
 // Re-export llmJudge from its dedicated module for backward compatibility.
-export { llmJudge, buildJudgeRequest, JUDGE_DEFAULT_MAX_TOKENS } from './llm-judge.js';
+export { llmJudge, buildJudgeRequest, sendJudgeRequest, JUDGE_DEFAULT_MAX_TOKENS } from './llm-judge.js';
 
 // ── Register built-in executors ──────────────────────────────────────────────
 
@@ -158,6 +159,18 @@ export interface FixtureGradingInput {
 // Only these executors may read tenant snapshots or secrets, so other executors (the LLM judge, custom ones) never see them.
 const FIXTURE_GRADER_KINDS = new Set(['tenant_state', 'secret_not_exposed']);
 
+export interface RunGradersOptions {
+  /** Earlier judge verdicts keyed by judge input hash; a judge whose input hash matches is reused, not re-run. */
+  previousJudges?: JudgeVerdicts;
+  /** Drop judge graders before anything runs: no evidence is built and no LLM is called. */
+  skipJudges?: boolean;
+}
+
+/** The graders a run executes: `graderDefs` filtered by level (ungraded-level defs always run). */
+export function activeGraders(graderDefs: GraderDef[], allowedLevels?: Set<GraderLevel>): GraderDef[] {
+  return allowedLevels ? graderDefs.filter((g) => g.level === undefined || allowedLevels.has(g.level)) : graderDefs;
+}
+
 export async function runGraders(
   graderDefs: GraderDef[],
   workspace: string,
@@ -169,15 +182,18 @@ export async function runGraders(
   compileResult?: CompileResult,
   agentText?: string,
   fixture?: FixtureGradingInput,
+  options?: RunGradersOptions,
 ): Promise<GraderResult[]> {
+  if (options?.skipJudges && options.previousJudges?.size) {
+    throw new Error('runGraders: skipJudges and previousJudges cannot be combined');
+  }
   const config = getFrameworkConfig();
   const resolvedJudgeModel = judgeModel ?? config.judge.model ?? '';
   const judgeMaxCodeChars = config.judge.maxCodeChars ?? 32_768;
   const judgeMaxTokens = config.judge.maxTokens ?? JUDGE_DEFAULT_MAX_TOKENS;
   const judgeBaseUrl = config.proxy.baseUrl;
-  const active = allowedLevels
-    ? graderDefs.filter((g) => g.level === undefined || allowedLevels.has(g.level))
-    : graderDefs;
+  const leveled = activeGraders(graderDefs, allowedLevels);
+  const active = options?.skipJudges ? leveled.filter((g) => g.kind !== 'judge') : leveled;
 
   const hasTextGraders = active.some((g) => g.kind !== 'event' && g.kind !== 'tenant_state');
   const files = hasTextGraders ? collectFiles(workspace) : {};
@@ -196,6 +212,7 @@ export async function runGraders(
       maxTokens: judgeMaxTokens,
       maxCodeChars: judgeMaxCodeChars,
       enforceMaxChars,
+      previous: options?.previousJudges,
     },
     toolCalls,
     compileResult,

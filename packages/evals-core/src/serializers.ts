@@ -115,6 +115,7 @@ function mapGraders(graderResults: GraderResult[]): GraderSummary[] {
       summary.cost_usd = estimateCost(gr.judgeModel, gr.inputTokens ?? 0, gr.outputTokens ?? 0);
     }
     if (gr.judgeInputHash) summary.judge_input_hash = gr.judgeInputHash;
+    if (gr.judgeReused) summary.judge_reused = true;
     return summary;
   });
 }

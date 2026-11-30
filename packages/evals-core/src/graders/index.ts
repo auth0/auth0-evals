@@ -2,6 +2,8 @@ export {
   runGraders,
   llmJudge,
   buildJudgeRequest,
+  sendJudgeRequest,
+  activeGraders,
   JUDGE_DEFAULT_MAX_TOKENS,
   passRate,
   collectFiles as collectGraderFiles,
@@ -11,6 +13,8 @@ export {
   EXCLUDED_EVAL_FILES,
 } from './engine.js';
 
+export type { RunGradersOptions } from './engine.js';
+export type { PriorJudgeVerdict, JudgeVerdicts } from './executors/types.js';
 export type { LlmJudgeOptions, LlmJudgeResult, JudgeRequest } from './llm-judge.js';
 export { buildJudgeEvidence } from './executors/llm-judge.js';
 export type { JudgeEvidence } from './executors/llm-judge.js';
