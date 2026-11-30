@@ -1,4 +1,15 @@
-import { contains, notContains, matches, judge, compiles, GraderLevel } from '@a0/evals-graders';
+import {
+  contains,
+  notContains,
+  matches,
+  judge,
+  compiles,
+  skillActivated,
+  skillNotActivated,
+  readSkillReference,
+  notReadSkillReference,
+  GraderLevel,
+} from '@a0/evals-graders';
 
 export function defineGraders() {
   return [
@@ -51,6 +62,25 @@ export function defineGraders() {
       'Does the solution correctly integrate Auth0 into a React SPA with Auth0Provider, ' +
         'useAuth0 hook, login, logout, user profile display, and getAccessTokenSilently ' +
         'to make authenticated API calls?',
+    ),
+
+    // ── L4: skill graders under E2E (SDK-12409, unmerged e2e ref only) ────────
+    skillActivated('auth0', 'E2E skillActivated(auth0)', GraderLevel.L4),
+    skillNotActivated('auth0', 'E2E skillNotActivated(auth0)', GraderLevel.L4),
+    readSkillReference(
+      'references/framework-react/index.md',
+      'E2E readSkillReference(framework-react/index.md)',
+      GraderLevel.L4,
+    ),
+    readSkillReference(
+      ['references/framework-react/', 'references/framework-nextjs/'],
+      'E2E readSkillReference(any-of folders)',
+      GraderLevel.L4,
+    ),
+    notReadSkillReference(
+      'references/framework-nextjs/',
+      'E2E notReadSkillReference(framework-nextjs/)',
+      GraderLevel.L4,
     ),
   ];
 }

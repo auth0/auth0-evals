@@ -1,4 +1,15 @@
-import { contains, notContains, notContainsInSource, judge, compiles, GraderLevel } from '@a0/evals-graders';
+import {
+  contains,
+  notContains,
+  notContainsInSource,
+  judge,
+  compiles,
+  skillActivated,
+  skillNotActivated,
+  readSkillReference,
+  notReadSkillReference,
+  GraderLevel,
+} from '@a0/evals-graders';
 
 export function defineGraders() {
   return [
@@ -113,5 +124,20 @@ export function defineGraders() {
           'the default org counts as blocking a valid invitation — treat it as a failure.',
       },
     ),
+
+    // ── L4: skill graders under E2E (SDK-12409, unmerged e2e ref only) ────────
+    skillActivated('auth0', 'E2E skillActivated(auth0)', GraderLevel.L4),
+    skillNotActivated('auth0', 'E2E skillNotActivated(auth0)', GraderLevel.L4),
+    readSkillReference(
+      'references/framework-nextjs/index.md',
+      'E2E readSkillReference(framework-nextjs/index.md)',
+      GraderLevel.L4,
+    ),
+    readSkillReference(
+      ['references/framework-nextjs/', 'references/framework-react/'],
+      'E2E readSkillReference(any-of folders)',
+      GraderLevel.L4,
+    ),
+    notReadSkillReference('references/framework-react/', 'E2E notReadSkillReference(framework-react/)', GraderLevel.L4),
   ];
 }
