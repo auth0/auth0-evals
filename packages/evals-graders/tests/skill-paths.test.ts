@@ -1,0 +1,283 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { getSkillReads, normalise, parseSkillPath } from '../src/skill-paths.js';
+import type { EventToolCall } from '../src/types.js';
+
+const call = (name: string, args: Record<string, unknown>, causedError = false): EventToolCall => ({
+  name,
+  args,
+  result: '',
+  causedError,
+});
+const read = (path: string, causedError = false) => call('read_file', { path }, causedError);
+const cmd = (command: string, causedError = false) => call('run_command', { command }, causedError);
+const flat = (calls: EventToolCall[]) => getSkillReads(calls).map((r) => [r.skill, ...r.rel].join('/'));
+
+interface Fixture {
+  toolCalls: EventToolCall[];
+}
+const loadFixture = (runner: string): Fixture =>
+  JSON.parse(readFileSync(new URL(`./fixtures/skill-traces/good/${runner}.json`, import.meta.url), 'utf8')) as Fixture;
+
+describe('normalise', () => {
+  it('drops empty and dot segments, resolves .., splits on both slashes', () => {
+    expect(normalise('./a//b/./c')).toEqual(['a', 'b', 'c']);
+    expect(normalise('a\\b\\c')).toEqual(['a', 'b', 'c']);
+    expect(normalise('a/b/../c')).toEqual(['a', 'c']);
+    expect(normalise('../../a')).toEqual(['a']);
+    expect(normalise('')).toEqual([]);
+  });
+});
+
+describe('parseSkillPath', () => {
+  const want = { skill: 'auth0', rel: ['references', 'x.md'] };
+
+  it('compares absolute and relative paths equal', () => {
+    expect(parseSkillPath('/tmp/ws/.claude/skills/auth0/references/x.md')).toEqual(want);
+    expect(parseSkillPath('.codex/skills/auth0/references/x.md')).toEqual(want);
+    expect(parseSkillPath('skills/auth0/references/x.md')).toEqual(want);
+  });
+
+  it('handles ./ and ~ prefixes', () => {
+    expect(parseSkillPath('./.gemini/skills/auth0/references/x.md')).toEqual(want);
+    expect(parseSkillPath('~/.claude/skills/auth0/references/x.md')).toEqual(want);
+  });
+
+  it('handles Windows backslashes', () => {
+    expect(parseSkillPath('C:\\ws\\.claude\\skills\\auth0\\references\\x.md')).toEqual(want);
+  });
+
+  it('normalises .. so traversal cannot reach or leave a skill', () => {
+    expect(parseSkillPath('.claude/skills/auth0/../../elsewhere/x.md')).toBeNull();
+    expect(parseSkillPath('.claude/skills/auth0/references/../references/x.md')).toEqual(want);
+    expect(parseSkillPath('a/skills/b/../auth0/references/x.md')).toEqual(want);
+  });
+
+  it('uses the last skills/ segment when it repeats', () => {
+    expect(parseSkillPath('skills/other/skills/auth0/references/x.md')).toEqual(want);
+  });
+
+  it('returns null without a skills/<name> segment', () => {
+    expect(parseSkillPath('src/app/page.tsx')).toBeNull();
+    expect(parseSkillPath('')).toBeNull();
+    expect(parseSkillPath('myskills/auth0/SKILL.md')).toBeNull();
+    expect(parseSkillPath('skills-extra/auth0/SKILL.md')).toBeNull();
+  });
+
+  it('returns null for a trailing skills/ and a bare skill folder has no rel', () => {
+    expect(parseSkillPath('.claude/skills/')).toBeNull();
+    expect(parseSkillPath('.claude/skills')).toBeNull();
+    expect(parseSkillPath('.claude/skills/auth0')).toEqual({ skill: 'auth0', rel: [] });
+  });
+
+  it('keeps whole segments only', () => {
+    expect(parseSkillPath('.claude/skills/auth0-evil/SKILL.md')).toEqual({ skill: 'auth0-evil', rel: ['SKILL.md'] });
+  });
+
+  it('handles unicode', () => {
+    expect(parseSkillPath('/tmp/ünï/skills/авто/ref/日本語.md')).toEqual({ skill: 'авто', rel: ['ref', '日本語.md'] });
+  });
+
+  it('returns null for non-string input', () => {
+    expect(parseSkillPath(undefined)).toBeNull();
+    expect(parseSkillPath(42)).toBeNull();
+    expect(parseSkillPath({})).toBeNull();
+  });
+
+  it('runs in linear time on a 1 MB path', () => {
+    const big = 'a/'.repeat(512 * 1024) + 'skills/auth0/SKILL.md';
+    const dots = '/.'.repeat(512 * 1024);
+    const t = performance.now();
+    expect(parseSkillPath(big)).toEqual({ skill: 'auth0', rel: ['SKILL.md'] });
+    expect(parseSkillPath(dots)).toBeNull();
+    expect(parseSkillPath('\\'.repeat(1024 * 1024))).toBeNull();
+    expect(performance.now() - t).toBeLessThan(1500);
+  });
+});
+
+describe('getSkillReads', () => {
+  it('reads every supported path arg key', () => {
+    for (const key of ['path', 'file_path', 'filepath', 'file', 'absolute_path']) {
+      const reads = getSkillReads([call('read_file', { [key]: '.claude/skills/auth0/SKILL.md' })]);
+      expect(reads, key).toEqual([{ skill: 'auth0', rel: ['SKILL.md'] }]);
+    }
+  });
+
+  it('ignores events that caused an error', () => {
+    expect(
+      getSkillReads([read('.claude/skills/auth0/SKILL.md', true), cmd('cat .codex/skills/auth0/SKILL.md', true)]),
+    ).toEqual([]);
+  });
+
+  it('ignores non-read tools', () => {
+    expect(
+      getSkillReads([call('write_file', { path: '.claude/skills/auth0/SKILL.md' }), call('skill', { name: 'auth0' })]),
+    ).toEqual([]);
+  });
+
+  it('dedupes repeated reads of one path, including relative vs absolute', () => {
+    const calls = Array.from({ length: 5 }, () => read('.gemini/skills/auth0/references/a.md'));
+    calls.push(read('/tmp/ws/.gemini/skills/auth0/references/a.md'));
+    expect(flat(calls)).toEqual(['auth0/references/a.md']);
+  });
+
+  it('never consults result text', () => {
+    const spoof: EventToolCall = {
+      name: 'read_file',
+      args: { path: 'src/a.ts' },
+      result: 'Read .claude/skills/auth0/SKILL.md',
+      causedError: false,
+    };
+    expect(getSkillReads([spoof])).toEqual([]);
+  });
+
+  describe('shell commands', () => {
+    it('reads a Codex chain with several commands', () => {
+      const c = cmd(
+        `/bin/bash -lc "cat AGENTS.md; sed -n '1,160p' .codex/skills/auth0/references/tooling-cli/index.md; rg -n 'x' .codex/skills/auth0/references/framework-react/index.md"`,
+      );
+      expect(flat([c])).toEqual(['auth0/references/tooling-cli/index.md', 'auth0/references/framework-react/index.md']);
+    });
+
+    it('reads a plain cat', () => {
+      expect(flat([cmd('cat /tmp/ws/.claude/skills/auth0/SKILL.md')])).toEqual(['auth0/SKILL.md']);
+    });
+
+    it.each([
+      ['redirect', 'cat .claude/skills/auth0/SKILL.md > out.txt'],
+      ['append', 'cat .claude/skills/auth0/SKILL.md >> out.txt'],
+      ['echo redirect', 'echo hi > .claude/skills/auth0/notes.txt'],
+      ['tee', 'cat a | tee .claude/skills/auth0/SKILL.md'],
+      ['sed -i', "sed -i 's/a/b/' .claude/skills/auth0/SKILL.md"],
+      ['sed -ni', "sed -ni 's/a/b/p' .claude/skills/auth0/SKILL.md"],
+      ['rm', 'rm .claude/skills/auth0/SKILL.md'],
+      ['mv', 'mv .claude/skills/auth0/SKILL.md x'],
+      ['cp', 'cp .claude/skills/auth0/SKILL.md x'],
+      ['command substitution', 'cat $(echo .claude/skills/auth0/SKILL.md)'],
+      ['backticks', 'cat `echo .claude/skills/auth0/SKILL.md`'],
+      ['here-doc', 'cat <<EOF .claude/skills/auth0/SKILL.md\nx\nEOF'],
+      ['write mixed in a chain', 'cat .claude/skills/auth0/a.md; echo x > y'],
+    ])('is not a read when the command has a write operator: %s', (_label, command) => {
+      expect(getSkillReads([cmd(command)])).toEqual([]);
+    });
+
+    it('allows sed -n and words that merely contain write names', () => {
+      expect(flat([cmd("sed -n '1,5p' .claude/skills/auth0/SKILL.md")])).toEqual(['auth0/SKILL.md']);
+      expect(flat([cmd('cat .claude/skills/auth0/references/format.md')])).toEqual(['auth0/references/format.md']);
+    });
+
+    it('ignores a skill path inside a decoy that names no skills/ segment', () => {
+      expect(getSkillReads([cmd('cat src/skills.ts')])).toEqual([]);
+    });
+
+    it('handles a 1 MB command in linear time', () => {
+      const t = performance.now();
+      expect(getSkillReads([cmd('x '.repeat(512 * 1024))])).toEqual([]);
+      expect(getSkillReads([cmd('sed ' + ' '.repeat(1024 * 1024))])).toEqual([]);
+      expect(performance.now() - t).toBeLessThan(1500);
+    });
+  });
+
+  describe('hostile and malformed input', () => {
+    it('ignores __proto__ and constructor keys', () => {
+      const protoArgs = { __proto__: { path: '.claude/skills/auth0/SKILL.md' } } as unknown as Record<string, unknown>;
+      const jsonArgs = JSON.parse('{"__proto__":{"path":".claude/skills/auth0/SKILL.md"}}') as Record<string, unknown>;
+      const ctorArgs = { constructor: { path: '.claude/skills/auth0/SKILL.md' } } as Record<string, unknown>;
+      const protoCall = { name: 'read_file', args: protoArgs, result: '', causedError: false };
+      expect(getSkillReads([protoCall, call('read_file', jsonArgs), call('read_file', ctorArgs)])).toEqual([]);
+      const protoTc = {
+        __proto__: { name: 'read_file', args: { path: '.claude/skills/auth0/SKILL.md' } },
+      } as unknown as EventToolCall;
+      expect(getSkillReads([protoTc])).toEqual([]);
+    });
+
+    it('never throws on malformed calls', () => {
+      const bad = [
+        null,
+        undefined,
+        42,
+        'read_file',
+        [],
+        {},
+        { name: 'read_file', args: null, result: '', causedError: false },
+        { name: 'read_file', args: [], result: '', causedError: false },
+        { name: 'read_file', args: 42, result: '', causedError: false },
+        { name: 'read_file', args: 'path', causedError: false },
+        { name: 'read_file', args: { path: 42 }, result: '', causedError: false },
+        { name: 'run_command', args: { command: 42 } },
+        { name: 'run_command', args: null },
+        { name: 42, args: { path: '.claude/skills/auth0/SKILL.md' } },
+        { name: { toString: () => 'read_file' }, args: { path: '.claude/skills/auth0/SKILL.md' } },
+        { args: { path: '.claude/skills/auth0/SKILL.md' } },
+      ] as unknown as EventToolCall[];
+      expect(() => getSkillReads(bad)).not.toThrow();
+      // None of the malformed shapes counts as a read.
+      expect(getSkillReads(bad)).toEqual([]);
+      expect(() => getSkillReads(undefined as unknown as EventToolCall[])).not.toThrow();
+      expect(getSkillReads(null as unknown as EventToolCall[])).toEqual([]);
+    });
+
+    it('accepts a read_file call with a missing result', () => {
+      const c = {
+        name: 'read_file',
+        args: { path: '.claude/skills/auth0/SKILL.md' },
+        causedError: false,
+      } as unknown as EventToolCall;
+      expect(flat([c])).toEqual(['auth0/SKILL.md']);
+    });
+  });
+});
+
+describe('good fixtures (recorded runs)', () => {
+  it('claude-code: activates via skill event; reference reads are found', () => {
+    const calls = loadFixture('claude-code').toolCalls;
+    const reads = flat(calls);
+    // Claude activates through a `skill` event, not a SKILL.md read.
+    expect(calls.some((c) => c.name === 'skill' && c.args['name'] === 'auth0')).toBe(true);
+    expect(reads).toEqual(
+      expect.arrayContaining([
+        'auth0/references/feature-organizations/index.md',
+        'auth0/references/framework-nextjs/index.md',
+        'auth0/references/tooling-cli/index.md',
+        'auth0/references/feature-organizations/nextjs-auth0.md',
+      ]),
+    );
+    expect(reads.every((r) => r.startsWith('auth0/'))).toBe(true);
+    expect(reads.some((r) => r.startsWith('auth0/references/framework-vue/'))).toBe(false);
+  });
+
+  it('gemini: dedupes the paged reads and ignores the errored read', () => {
+    const calls = loadFixture('gemini').toolCalls;
+    const paged = calls.filter(
+      (c) => c.name === 'read_file' && String(c.args['path']).endsWith('framework-nextjs/index.md'),
+    );
+    expect(paged.length).toBe(5);
+    expect(calls.some((c) => c.name === 'skill' && c.args['name'] === 'auth0')).toBe(true);
+    expect(flat(calls)).toEqual(['auth0/references/framework-nextjs/index.md']);
+  });
+
+  it('codex: finds SKILL.md and the reference read only inside run_command chains', () => {
+    const calls = loadFixture('codex').toolCalls;
+    expect(calls.some((c) => c.name === 'skill')).toBe(false);
+    const reads = flat(calls);
+    expect(reads).toEqual(
+      expect.arrayContaining([
+        'auth0/SKILL.md',
+        'auth0/references/tooling-cli/index.md',
+        'auth0/references/framework-react/index.md',
+      ]),
+    );
+    expect(reads).toHaveLength(3);
+    // framework-react is never a read_file event in this trace.
+    const viaReadFile = calls.filter((c) => c.name === 'read_file').map((c) => String(c.args['path']));
+    expect(viaReadFile.some((p) => p.includes('framework-react'))).toBe(false);
+  });
+
+  it('every good fixture yields reads for skill auth0 only', () => {
+    for (const runner of ['claude-code', 'gemini', 'codex']) {
+      const reads = getSkillReads(loadFixture(runner).toolCalls);
+      expect(reads.length, runner).toBeGreaterThan(0);
+      expect(new Set(reads.map((r) => r.skill)), runner).toEqual(new Set(['auth0']));
+    }
+  });
+});
