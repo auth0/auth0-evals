@@ -23,6 +23,8 @@ export interface GraderSummary {
   cost_usd?: number;
   /** sha256 of the judge request body (judge graders only; absent when the judge errored). */
   judge_input_hash?: string;
+  /** true when the verdict was reused because the judge input hash was unchanged (judge graders only; absent otherwise). */
+  judge_reused?: true;
 }
 
 /** Serialised outcome of a single scoring dimension, included in agent results. */
@@ -82,6 +84,8 @@ export interface BaselineJobResult {
   error: string;
   /** Per-grader pass/fail detail. */
   graders: GraderSummary[];
+  /** Number of judge graders not run because judges were skipped, e.g. `--judges none`; absent when none were skipped. */
+  skipped_judges?: number;
 }
 
 /**
@@ -137,6 +141,8 @@ export interface AgentJobResult {
   dimensions: DimensionSummary[];
   /** Per-grader pass/fail detail. */
   graders: GraderSummary[];
+  /** Number of judge graders not run because judges were skipped, e.g. `--judges none`; absent when none were skipped. */
+  skipped_judges?: number;
   /** Chronological list of tool calls made during the session. */
   session_trace: TraceStep[];
   /** Per-turn token and latency metrics. */

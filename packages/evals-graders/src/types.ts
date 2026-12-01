@@ -49,6 +49,8 @@ export interface GraderResult {
    * A missing hash means the verdict must be re-run, never reused.
    */
   judgeInputHash?: string;
+  /** true when the verdict was reused from previous results because the judge input hash was unchanged; judge graders only. */
+  judgeReused?: boolean;
 }
 
 export interface GraderDef {
@@ -90,6 +92,22 @@ export interface GraderDef {
    * `[FAILED]`. Only meaningful when `input !== 'files'`.
    */
   traceCommands?: TraceCommands;
+  /**
+   * Internal, judge graders only. Prefix each command in the trace with its step
+   * number (`#1`, `#2`, …) so the judge can cite steps. Off by default.
+   */
+  numberTrace?: boolean;
+  /**
+   * Internal, judge graders only. Put the command trace before workspace files in
+   * the judge input, so `maxCodeChars` truncation cuts files rather than the trace.
+   * Off by default.
+   */
+  traceFirst?: boolean;
+  /**
+   * Internal, judge graders only. Include `.txt` workspace files, which judges skip by
+   * default, so the judge can see a credential saved to a plaintext file. Off by default.
+   */
+  includeTextFiles?: boolean;
   /**
    * Where to search for the needle / pattern / judge input.
    *

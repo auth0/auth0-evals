@@ -51,7 +51,14 @@ export { runBaseline, llmCall } from './runners/baseline.js';
 export { score, scoreToGrade } from './scorer.js';
 
 // Persistence
-export { resultKey, mergeResults, loadResults, saveResults, resolveOutputPath } from './persistence/index.js';
+export {
+  resultKey,
+  mergeResults,
+  loadResults,
+  saveResults,
+  resolveOutputPath,
+  loadJudgeVerdicts,
+} from './persistence/index.js';
 
 // Braintrust reporters
 export { createBraintrustReporter, experimentName, mapResult } from './reporters/braintrust.js';

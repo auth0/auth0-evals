@@ -8,6 +8,15 @@
 import type { GraderDef, GraderResult, EventToolCall, CompileResult, FixtureState } from '@a0/evals-graders';
 import type { SecretExposure } from '../secret-exposure.js';
 
+/** A recorded judge verdict that can be reused when the judge input is unchanged. */
+export interface PriorJudgeVerdict {
+  passed: boolean;
+  detail: string;
+}
+
+/** Previous judge verdicts keyed by judge input hash. */
+export type JudgeVerdicts = ReadonlyMap<string, PriorJudgeVerdict>;
+
 /**
  * Context passed to every executor. Each executor uses what it needs:
  * - Text-search executors use `files` / `combinedText`
@@ -37,6 +46,8 @@ export interface GraderContext {
     maxCodeChars: number;
     /** Whether to enforce the max chars limit (throws vs warns). */
     enforceMaxChars: boolean;
+    /** Verdicts from earlier results, keyed by judge input hash. A hit skips the LLM call. */
+    previous?: JudgeVerdicts;
   };
   /** Tool call trace from the agent run — used by event-based graders. */
   toolCalls?: EventToolCall[];

@@ -10,7 +10,7 @@ import { TEST_CONFIG } from './setup-config.js';
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { makeTmpDir } from './tmp.js';
 import type { AgentType, EvalConfig, JobResult, RunRecord } from '@a0/evals-core';
 
@@ -66,7 +66,7 @@ category: cli
 Create the connection in the tenant.
 `;
 
-const GRADERS = `import { contains, tenantState, secretNotExposed, GraderLevel } from '${GRADERS_ABS_PATH}';
+const GRADERS = `import { contains, tenantState, secretNotExposed, GraderLevel } from ${JSON.stringify(pathToFileURL(GRADERS_ABS_PATH).href)};
 export function defineGraders() {
   return [
     contains('export', 'writes an export', GraderLevel.L1),
@@ -212,7 +212,10 @@ function gradePhase(artifactDir: string, root: string): Promise<JobResult> {
 function graderSummary(result: JobResult): Array<{ name: string; passed: boolean; detail: string }> {
   if (result.status === 'error' || !('graders' in result))
     throw new Error(`unexpected result: ${JSON.stringify(result)}`);
-  return result.graders.map((g) => ({ name: g.name, passed: g.passed, detail: g.detail }));
+  // The framework-added security judge needs a model call; these tests cover the eval's own graders.
+  return result.graders
+    .filter((g) => g.name !== 'Security judge')
+    .map((g) => ({ name: g.name, passed: g.passed, detail: g.detail }));
 }
 
 /** Every file under `dir`, recursively, as absolute paths. */
