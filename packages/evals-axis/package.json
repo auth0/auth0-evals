@@ -20,7 +20,7 @@
   "dependencies": {
     "@a0/evals-core": "*",
     "@a0/evals-graders": "*",
-    "@netlify/axis": "^1.17.6"
+    "@netlify/axis": "^1.21.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
