@@ -359,6 +359,8 @@ function writeBaselineArtifact(artifacts: string): void {
 }
 
 let judgeRequests: string[] = [];
+/** Questions containing this text get a reply truncated before its verdict, as in an outage. */
+let truncateRepliesFor: string | undefined;
 
 function stubJudgeFetch(): void {
   vi.stubGlobal(
@@ -366,6 +368,15 @@ function stubJudgeFetch(): void {
     vi.fn().mockImplementation(async (_url: string, opts: RequestInit) => {
       const body = opts.body as string;
       judgeRequests.push(body);
+      if (truncateRepliesFor && body.includes(truncateRepliesFor)) {
+        return {
+          ok: true,
+          json: async () => ({
+            choices: [{ message: { content: '' }, finish_reason: 'length' }],
+            usage: { prompt_tokens: 120, completion_tokens: 1024 },
+          }),
+        };
+      }
       const verdict = body.includes('ALPHA') ? 'yes' : 'no';
       return {
         ok: true,
@@ -429,6 +440,7 @@ describe('runGradePhase — regrade only changed judges', () => {
 
   beforeEach(() => {
     judgeRequests = [];
+    truncateRepliesFor = undefined;
     stubJudgeFetch();
     setFrameworkConfig({ ...TEST_CONFIG, recommendations: { enabled: false } });
     infos = vi.spyOn(logger, 'info').mockImplementation(() => {});
@@ -487,7 +499,7 @@ describe('runGradePhase — regrade only changed judges', () => {
     expect(b2!.judge_reused).toBeUndefined();
     expect(b2!.judge_input_hash).toMatch(/^[0-9a-f]{64}$/);
     expect(b2!.judge_input_hash).not.toBe(b1!.judge_input_hash);
-    expect(logged(infos)).toContain('[Grade] judges: 2 reused, 1 judged, 0 skipped');
+    expect(logged(infos)).toContain('[Grade] judges: 2 reused, 1 judged, 0 errored, 0 skipped');
   });
 
   it('reuses the verdict after a level-only edit and scores it at the new level', async () => {
@@ -538,7 +550,7 @@ describe('runGradePhase — regrade only changed judges', () => {
     expect(judgesOf(result)).toEqual([]);
     expect(graders(result).map((g) => g.kind)).toEqual(['contains']);
     expect((result as { skipped_judges?: number }).skipped_judges).toBe(3);
-    expect(logged(infos)).toContain('[Grade] judges: 0 reused, 0 judged, 3 skipped');
+    expect(logged(infos)).toContain('[Grade] judges: 0 reused, 0 judged, 0 errored, 3 skipped');
   });
 
   it('--judges none counts only the judges active at the level set, and skips baseline judges too', async () => {
@@ -557,7 +569,31 @@ describe('runGradePhase — regrade only changed judges', () => {
     writeAgentArtifact(artifacts);
     const { result } = await regrade(root, artifacts, 'all.json');
     expect(result).not.toHaveProperty('skipped_judges');
-    expect(logged(infos)).toContain('[Grade] judges: 0 reused, 3 judged, 0 skipped');
+    expect(logged(infos)).toContain('[Grade] judges: 0 reused, 3 judged, 0 errored, 0 skipped');
+  });
+
+  it('counts judges with no verdict as errored, and --judges changed re-runs only those', async () => {
+    const root = makeRegradeRoot(threeJudges);
+    const artifacts = join(root, 'art');
+    writeAgentArtifact(artifacts);
+    truncateRepliesFor = 'CHARLIE';
+    const first = await regrade(root, artifacts, 'first.json');
+    const charlie = judgesOf(first.result)[2]!;
+    expect(charlie.passed).toBe(false);
+    expect(charlie.judge_input_hash).toBeUndefined();
+    expect(logged(infos)).toContain('[Grade] judges: 0 reused, 2 judged, 1 errored, 0 skipped');
+
+    // Once the outage is over, the errored judge is the only one that calls the LLM again.
+    truncateRepliesFor = undefined;
+    judgeRequests = [];
+    infos.mockClear();
+    await regrade(root, artifacts, 'second.json', {
+      judges: 'changed',
+      previousJudges: loadPreviousJudges([first.outputPath]),
+    });
+    expect(judgeRequests).toHaveLength(1);
+    expect(judgeRequests[0]).toContain('CHARLIE');
+    expect(logged(infos)).toContain('[Grade] judges: 2 reused, 1 judged, 0 errored, 0 skipped');
   });
 
   it('warns when previous results hold no hashes, and runs every judge', async () => {
@@ -575,7 +611,7 @@ describe('runGradePhase — regrade only changed judges', () => {
     const { result } = await regrade(root, artifacts, 'out.json', { judges: 'changed', previousJudges });
     expect(judgeRequests).toHaveLength(3);
     expect(judgesOf(result).some((g) => g.judge_reused)).toBe(false);
-    expect(logged(infos)).toContain('[Grade] judges: 0 reused, 3 judged, 0 skipped');
+    expect(logged(infos)).toContain('[Grade] judges: 0 reused, 3 judged, 0 errored, 0 skipped');
   });
 
   it('warns about conflicting verdicts and exits 1 on an unreadable previous file', () => {

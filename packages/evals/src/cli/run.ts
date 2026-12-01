@@ -781,10 +781,16 @@ function printResult(r: JobResult): void {
   }
 }
 
-/** Logs how many judge verdicts the grade phase reused, ran and skipped. */
+/**
+ * Logs how many judges the grade phase reused, ran, got no verdict from and skipped. A judge
+ * without `judge_input_hash` produced no verdict (an LLM or proxy error, a truncated or
+ * unparsable reply, missing judge config, or a trace-only judge with no trace), so it counts
+ * as errored: exactly the judges `--judges changed` re-runs.
+ */
 function printJudgeSummary(results: JobResult[]): void {
   let reused = 0;
   let judged = 0;
+  let errored = 0;
   let skipped = 0;
   for (const r of results) {
     if (r.status === 'error') continue;
@@ -792,11 +798,12 @@ function printJudgeSummary(results: JobResult[]): void {
     for (const g of graders) {
       if (g.kind !== 'judge') continue;
       if (g.judge_reused) reused++;
+      else if (!g.judge_input_hash) errored++;
       else judged++;
     }
     skipped += r.skipped_judges ?? 0;
   }
-  logger.info(`[Grade] judges: ${reused} reused, ${judged} judged, ${skipped} skipped`);
+  logger.info(`[Grade] judges: ${reused} reused, ${judged} judged, ${errored} errored, ${skipped} skipped`);
 }
 
 function printSummary(results: JobResult[], elapsed: number): void {
