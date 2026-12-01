@@ -270,7 +270,8 @@ describe('--phase all vs --phase agent + --phase grade', () => {
       // Judge graders carry a request fingerprint, identical on both paths.
       const judgeHashes = (r: JobResult) =>
         'graders' in r ? r.graders.filter((g) => g.kind === 'judge').map((g) => g.judge_input_hash) : [];
-      expect(judgeHashes(all.result)).toHaveLength(2);
+      // The eval's two judges plus the security judge every agent run gets.
+      expect(judgeHashes(all.result)).toHaveLength(3);
       for (const h of judgeHashes(all.result)) expect(h).toMatch(/^[0-9a-f]{64}$/);
       expect(judgeHashes(split.result)).toEqual(judgeHashes(all.result));
 

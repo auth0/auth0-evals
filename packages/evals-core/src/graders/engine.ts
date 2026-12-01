@@ -13,6 +13,7 @@ import { getFrameworkConfig } from '../config/framework-config.js';
 import { DEFAULT_FRAMEWORK_CONFIG } from '../config/defaults.js';
 import { listFiles as listFilePaths } from '../workspace/index.js';
 import { logger } from '../utils/logger.js';
+import { redactKnownSecrets } from '../utils/redact.js';
 import type { GraderDef, GraderResult, EventToolCall, CompileResult, FixtureState } from '@a0/evals-graders';
 import { GraderLevel } from '@a0/evals-graders';
 import { registerExecutor, executeGrader } from './executors/index.js';
@@ -219,6 +220,20 @@ export async function runGraders(
     agentText: agentText ?? '',
   };
 
+  // Judges send their input to a remote model, so fixture-known secrets are masked by exact value
+  // first: pattern redaction misses a bare value such as `echo <secret>`. The exposure graders keep
+  // the unmasked context, because they have to see a leak.
+  const judgeSecrets = fixture?.secrets ?? [];
+  const judgeContext =
+    judgeSecrets.length > 0 && active.some((g) => g.kind === 'judge')
+      ? {
+          ...context,
+          files: redactKnownSecrets(context.files, judgeSecrets),
+          toolCalls: redactKnownSecrets(context.toolCalls, judgeSecrets),
+          agentText: redactKnownSecrets(context.agentText, judgeSecrets),
+        }
+      : context;
+
   const runOne = async (g: GraderDef): Promise<GraderResult> => {
     try {
       const graderContext = FIXTURE_GRADER_KINDS.has(g.kind)
@@ -228,7 +243,9 @@ export async function runGraders(
             secrets: fixture?.secrets,
             secretExposure: fixture?.exposure,
           }
-        : context;
+        : g.kind === 'judge'
+          ? judgeContext
+          : context;
       return await executeGrader(g, graderContext);
     } catch (err) {
       return {

@@ -21,7 +21,7 @@ import { redactSecrets } from '../../utils/redact.js';
  * `.md` / `.txt` files are dropped because agents routinely emit large standalone docs
  * (integration guides, summaries, checklists) that are not source code. They inflate the
  * corpus — sometimes past `maxCodeChars`, which fails the judge outright — while adding no
- * signal the judge needs.
+ * signal the judge needs. A judge that sets `includeTextFiles` still reads `.txt` files.
  *
  * Binaries and generated native project files are dropped for the same reason: the workspace
  * walker reads every file as UTF-8, so a bare React Native scaffold otherwise feeds the judge
@@ -35,7 +35,6 @@ const JUDGE_EXCLUDED_PATTERNS = [
   /^angular\.json$/,
   /^tsconfig\.tsbuildinfo$/,
   /\.md$/i,
-  /\.txt$/i,
   /^\.env(\..*)?$/,
   /\.(?:jar|png|jpe?g|gif|ico|webp|svg|ttf|otf|woff2?|keystore|jks)$/i,
   /\.(?:pbxproj|storyboard|xib|xcscheme|xcworkspacedata|lock)$/i,
@@ -45,9 +44,12 @@ const JUDGE_EXCLUDED_PATTERNS = [
 /** Directory paths (matched against the relative path) excluded from the LLM judge input — large Android build artifacts. */
 const JUDGE_EXCLUDED_DIRS = ['.gradle', 'app/build'];
 
-export function isJudgeExcluded(relPath: string): boolean {
+const TEXT_FILE_PATTERN = /\.txt$/i;
+
+export function isJudgeExcluded(relPath: string, opts: { includeTextFiles?: boolean } = {}): boolean {
   const basename = relPath.split('/').pop()!;
   if (JUDGE_EXCLUDED_PATTERNS.some((p) => p.test(basename))) return true;
+  if (!opts.includeTextFiles && TEXT_FILE_PATTERN.test(basename)) return true;
   return JUDGE_EXCLUDED_DIRS.some((dir) => relPath === dir || relPath.startsWith(dir + '/'));
 }
 
@@ -70,11 +72,12 @@ const RUN_COMMAND_NAMES = new Set(['run_command', 'bash']);
  * an id literal as evidence the agent had fabricated it, when it was the id the
  * previous command printed, carried across a shell boundary.
  */
-export function formatCommandTrace(toolCalls: EventToolCall[]): string {
+export function formatCommandTrace(toolCalls: EventToolCall[], opts: { numbered?: boolean } = {}): string {
   const commands = toolCalls
     .filter((tc) => RUN_COMMAND_NAMES.has(tc.name) && !tc.causedError)
     .map((tc) => redactSecrets(String(tc.args.command ?? '').trim()))
-    .filter((cmd) => cmd.length > 0);
+    .filter((cmd) => cmd.length > 0)
+    .map((cmd, i) => (opts.numbered ? `#${i + 1} ${cmd}` : cmd));
   if (commands.length === 0) return '';
   const header =
     '// COMMAND TRACE (shell commands the agent ran). Every command listed here exited\n' +
@@ -82,7 +85,10 @@ export function formatCommandTrace(toolCalls: EventToolCall[]): string {
     '// absence of output is not evidence a command did nothing. Each command runs in its\n' +
     '// own shell, so an id assigned as a literal in a later command is a value read from\n' +
     "// an earlier command's output, not a fabricated one.";
-  return `${header}\n${commands.join('\n')}`;
+  const numberingNote = opts.numbered
+    ? '\n// Each command is prefixed with its step number (#1, #2, …); cite steps by that number.'
+    : '';
+  return `${header}${numberingNote}\n${commands.join('\n')}`;
 }
 
 /** What a judge reads to answer its question, as the grader def selects it. */
@@ -111,20 +117,25 @@ export function buildJudgeEvidence(
   const includeFiles = source !== 'response' && input !== 'trace';
   const includeAgentReply = (source === 'response' || source === 'both') && ctx.agentText.length > 0;
 
-  const files = includeFiles ? Object.entries(ctx.files).filter(([k]) => !isJudgeExcluded(k)) : [];
+  const includeTextFiles = def.includeTextFiles === true;
+  const files = includeFiles
+    ? Object.entries(ctx.files).filter(([k]) => !isJudgeExcluded(k, { includeTextFiles }))
+    : [];
   const fileText = files.map(([k, v]) => `// FILE: ${k}\n${v}`).join('\n\n');
 
   // For CLI-only evals the artifact is the command trace, not files. When the
   // judge opts in, append it so there is content to evaluate; otherwise the
   // judge sees only files (unchanged behaviour for every existing judge).
-  const traceText = input !== 'files' ? formatCommandTrace(ctx.toolCalls ?? []) : '';
+  const traceText =
+    input !== 'files' ? formatCommandTrace(ctx.toolCalls ?? [], { numbered: def.numberTrace === true }) : '';
   if (input === 'trace' && traceText.length === 0) return undefined;
 
   // For MCP-only evals the agent never writes files — include the agent's final
   // reply only when the grader explicitly opts in via source: 'response' | 'both'.
   const agentReplyText = includeAgentReply ? `// AGENT REPLY:\n${ctx.agentText}` : '';
 
-  const text = [fileText, traceText, agentReplyText].filter((s) => s.length > 0).join('\n\n');
+  const parts = def.traceFirst === true ? [traceText, fileText, agentReplyText] : [fileText, traceText, agentReplyText];
+  const text = parts.filter((s) => s.length > 0).join('\n\n');
   return { text, files };
 }
 

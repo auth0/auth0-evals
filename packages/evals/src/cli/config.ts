@@ -75,6 +75,8 @@ export interface RunConfig {
    * "filter to this" from "not given".
    */
   gradeFilters: GradeFilters;
+  /** `false` when `--no-security-judge` is passed: agent runs skip the security judge. */
+  securityJudge: boolean;
   /**
    * `--phase grade` only: `all` runs every LLM judge (default), `changed` reuses the stored
    * verdict of any judge whose input is unchanged since `previousResults`, `none` skips judges.
@@ -177,6 +179,7 @@ export function parseRunConfig(argv: string[], options: ParseRunConfigOptions = 
       '--phase <phase>',
       'Run phase: agent (run model, write artefact) | grade (grade stored artefacts) | all (default). agent/grade require --artifact-dir and --dangerously-skip-sandbox.',
     )
+    .option('--no-security-judge', 'Skip the security judge on agent runs')
     .option(
       '--judges <mode>',
       'Grade phase only: all (default, run every judge) | changed (reuse verdicts whose input is unchanged; needs --previous-results) | none (skip judges)',
@@ -233,6 +236,7 @@ export function parseRunConfig(argv: string[], options: ParseRunConfigOptions = 
     phase,
     artifactDir,
     gradeFilters,
+    securityJudge: opts.securityJudge as boolean,
     judges,
     previousResults,
   };

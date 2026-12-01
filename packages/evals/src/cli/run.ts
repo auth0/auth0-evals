@@ -73,11 +73,13 @@ import {
   sealFixtureData,
   fixtureGradingFromArtifact,
   maskWorkspaceSecrets,
+  agentGraderDefs,
   activeGraders,
 } from '@a0/evals-core';
 import type {
   EvalConfig,
   EvalDefinition,
+  GraderDef,
   JobResult,
   AgentType,
   Mode,
@@ -361,12 +363,12 @@ function graderOptionsFor(settings: GradeJudgeSettings | undefined): RunGradersO
 
 /** `{ skipped_judges }` when judges were skipped and at least one would have run at these levels. */
 function skippedJudgesField(
-  evalDef: EvalDefinition,
+  graders: GraderDef[],
   levels: Parameters<typeof activeGraders>[1],
   options: RunGradersOptions | undefined,
 ): { skipped_judges?: number } {
   if (!options?.skipJudges) return {};
-  const skipped = activeGraders(evalDef.graders, levels).filter((g) => g.kind === 'judge').length;
+  const skipped = activeGraders(graders, levels).filter((g) => g.kind === 'judge').length;
   return skipped > 0 ? { skipped_judges: skipped } : {};
 }
 
@@ -396,11 +398,12 @@ async function gradeAgentRun(
   const compileResult = redactKnownSecrets(run.compileResult, fixtureGrading?.secrets ?? []);
 
   let graderResults: Awaited<ReturnType<typeof runGraders>> = [];
+  const graderDefs = agentGraderDefs(evalDef);
   const agentLevels = tools.includes('mcp') ? AGENT_MCP_LEVELS : AGENT_LEVELS;
   const graderOptions = graderOptionsFor(judgeSettings);
-  if (evalDef.graders.length > 0) {
+  if (graderDefs.length > 0) {
     graderResults = await runGraders(
-      evalDef.graders,
+      graderDefs,
       workspace,
       apiKey,
       undefined,
@@ -444,7 +447,7 @@ async function gradeAgentRun(
     {
       ...serialiseAgent(evalDef, safeRecord, safeScored, graderResults, resolvedModel, 'agent', tools, recommendations),
       agent_type: agentType,
-      ...skippedJudgesField(evalDef, agentLevels, graderOptions),
+      ...skippedJudgesField(graderDefs, agentLevels, graderOptions),
     },
     knownSecrets,
   );
@@ -487,6 +490,7 @@ async function runAgentJob(
         ghToken: process.env.GH_TOKEN,
         passthroughEnv: getFrameworkConfig().sandbox.passthroughEnv,
         recommendationsEnabled: getFrameworkConfig().recommendations.enabled,
+        securityJudgeEnabled: getFrameworkConfig().securityJudge.enabled,
       });
     }
 
@@ -739,7 +743,7 @@ export async function gradeArtifact(
       const graderResults = await gradeText(evalDef, responseText, apiKey, BASELINE_LEVELS, graderOptions);
       return {
         ...serialiseBaseline(evalDef, result, graderResults, responseText),
-        ...skippedJudgesField(evalDef, BASELINE_LEVELS, graderOptions),
+        ...skippedJudgesField(evalDef.graders, BASELINE_LEVELS, graderOptions),
       };
     }
     const workspace = restoreArtifactWorkspace(artifact);
@@ -966,6 +970,7 @@ export async function runCli(): Promise<void> {
     knownModels: frameworkConfig.models.known,
     defaultModel: frameworkConfig.models.default,
   });
+  if (!config.securityJudge) frameworkConfig.securityJudge = { enabled: false };
   const {
     models,
     modes,

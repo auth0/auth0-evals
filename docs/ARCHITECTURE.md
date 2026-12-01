@@ -49,14 +49,15 @@ flowchart TB
         direction LR
         subgraph Grade["4 · Grade the code — @a0/evals-core"]
             direction TB
+            Defs["Agent runs add a security judge<br/>agentGraderDefs() (+ security judge)"]
             Engine["Automated checks<br/>runGraders() · L1–L5"]
             Judge["AI judge<br/>llmJudge() · claude-opus-5-5"]
-            Engine --> Judge
+            Defs --> Engine --> Judge
         end
 
         subgraph Score["5 · Score the run — @a0/evals"]
             direction TB
-            Scorer["8-dimension score<br/>score() + A–F grade"]
+            Scorer["8-dimension score<br/>score() + A–F grade<br/>graders → graders"]
             Recs["Suggested fixes<br/>generateRunRecommendations()"]
             Scorer --> Recs
         end
@@ -73,7 +74,7 @@ flowchart TB
 
     Pool ==> Discover
     WS ==> Runners
-    Runners ==> Engine
+    Runners ==> Defs
     Judge ==> Scorer
     Recs ==> Results
 
@@ -81,7 +82,7 @@ flowchart TB
     classDef work    fill:#FFE8CC,stroke:#E8590C,color:#1A1A2E;
     classDef data    fill:#D3F9D8,stroke:#2F9E44,color:#1A1A2E;
 
-    class Bin,Matrix,Pool,Discover,WS,Engine,Judge,Scorer,Recs control;
+    class Bin,Matrix,Pool,Discover,WS,Defs,Engine,Judge,Scorer,Recs control;
     class Runners,Invest work;
     class Results,Report,BT data;
 
@@ -105,6 +106,7 @@ Bottom-up, with a clean acyclic dependency graph (`@a0/evals-graders` is the lea
 - **Purpose**: Evaluation engine.
 - **Responsibilities**: Eval discovery (`discoverEvals`) and loading (`loadEval`); framework config load/merge (`loadConfig`, `defineConfig`); workspace lifecycle (`setupWorkspace`, `cleanupWorkspace`, `writeAgentGuidance`); grader engine with a pluggable executor **registry** (`registerExecutor`/`getExecutor`/`executeGrader`); LLM judge; the `AgentRunner` and `ToolTranslator` interfaces; trace classification; result serializers.
 - **Dependencies**: `@a0/evals-graders`.
+- **Security judge**: `agentGraderDefs(evalDef)` (`graders/security-judge.ts`) appends the "Security judge" to every agent run's grader list before `runGraders`. The CLI runner, the sandbox runner and AXIS all call it. Its L3 result scores under Security like any other L3 grader. See [SCORING_METHODOLOGY.md](./SCORING_METHODOLOGY.md#security-judge).
 - **Type**: Application infrastructure / engine.
 
 ### `@a0/evals`
@@ -193,6 +195,7 @@ sequenceDiagram
         participant Agent as Runner
     end
     box rgba(211,249,216,0.5) Engine
+        participant Defs as agentGraderDefs
         participant Grade as runGraders
         participant Score as score()
     end
@@ -209,7 +212,9 @@ sequenceDiagram
         CLI->>Exec: setupWorkspace() + dispatch (Docker / local)
         Exec->>Agent: run task in workspace
         Agent-->>Exec: edited workspace + RunRecord trace (includes finalSummary)
-        Exec->>Grade: runGraders(workspace, levels, agentText?)
+        Exec->>Defs: agentGraderDefs(evalDef)
+        Note over Defs: agent runs only: adds the security judge<br/>baseline runs skip this step
+        Defs->>Grade: runGraders(workspace, levels, agentText?)
         Note over Grade: agentText = record.finalSummary<br/>searched only when grader sets source: 'response' | 'both'
         Grade->>Grade: LLM-judge for judge graders
         Grade-->>Score: GraderResult[]
@@ -248,6 +253,7 @@ sequenceDiagram
     end
     box rgba(211,249,216,0.5) Graders
         participant Hook as runAuth0Graders()
+        participant Defs as agentGraderDefs()
         participant GE as runGraders()
     end
     box rgba(243,232,255,0.55) Output
@@ -264,7 +270,8 @@ sequenceDiagram
         Axis->>Agent: run task in isolated workspace
         Agent-->>Axis: edited workspace + transcript
         Axis->>Hook: onResult hook (before workspace teardown)
-        Hook->>GE: runGraders(workspace, L1–L4, agentText?)
+        Hook->>Defs: agentGraderDefs(evalDef) (+ security judge)
+        Defs->>GE: runGraders(workspace, L1–L4, agentText?)
         Note over GE: agentText = result.output.result<br/>searched only when grader sets source: 'response' | 'both'
         GE-->>Hook: GraderResult[]
         Hook-->>Axis: GraderResult[]
@@ -369,7 +376,7 @@ An agent job can be split so the model never runs next to the graders, and so st
 
 - `--phase all` (default): run the agent, grade, score and generate recommendations in one process.
 - `--phase agent --artifact-dir <dir>`: discovers and loads evals without `graders.ts`, runs the agent (setup, runner, compile command), then writes a self-contained **run artefact** to `<dir>/<eval>-<model>-<mode>[-<tools>]-<rand>/` and cleans up the workspace. Baseline jobs store the response text. A fixture eval also runs its fixture lifecycle in this phase (seed and pre-run snapshot before the agent, post-run snapshot as soon as the agent exits, cleanup at the end). Before the artefact is written, it scans for the known secrets and masks their values (see [Two-phase runs with fixtures](CLI_WORKFLOW_EVALS.md#two-phase-runs-with-fixtures)). A failed job stores an `error` artefact. No scores file is written; the process exits non-zero if any job errored.
-- `--phase grade --artifact-dir <dir>`: finds artefacts, loads each eval with its graders, runs graders against the artefact's workspace snapshot and, for a fixture eval, the stored `fixture` block (no tenant or secret is needed), scores, generates recommendations (using the stored skill files; skipped with `recommendations.enabled: false`, which records `recommendations: null`) and writes the same `JobResult` JSON as `all`. Artefacts are read-only (except that an empty `workspace/` dropped by the artefact upload is recreated), so the same artefact can be graded repeatedly. Each successful judge result records `judge_input_hash` in the results JSON (`graders[]`): the sha256 of the exact `/chat/completions` request body (`buildJudgeRequest()` in `graders/llm-judge.ts`, the same function `llmJudge()` sends, over the files/trace/reply text that `buildJudgeEvidence()` in `graders/executors/llm-judge.ts` assembles for the judge executor), so it needs no LLM call to compute and is identical for `--phase all` and `--phase agent` → `--phase grade` on the same artefact (workspace files are listed in sorted order). The one exception is a fixture eval whose workspace or trace held a known secret: `all` judges the unmasked text while the artefact holds the masked copy, so the hashes can differ. It is omitted for non-judge graders and errored judges. The hash does not affect scoring; it is what regrade keys on. `--judges <all|changed|none>` (grade phase only, default `all`) controls the judges: `all` calls the LLM for every judge. `changed` requires one or more `--previous-results <file>` (results JSON from an earlier run; absolute, or relative to the working directory like `--artifact-dir`; never written, so the phase exits 1 before grading if `--output` resolves to one of them); for each judge it builds the request offline with `buildJudgeEvidence()` → `buildJudgeRequest()`, looks the hash up across all previous files, and on a hit reuses the stored verdict (`passed` + `detail`, failures included) with `judge_reused: true` and no `cost_usd`; on a miss it calls `sendJudgeRequest()` as usual. Judges that errored (no hash) and entries written before hashing existed always re-run, and deterministic graders always run. A `level`-only edit reuses the verdict and scores it at the new level; any change to the question/context, judge model/`maxTokens`/`maxCodeChars`, the prompt template or the evidence (files/trace/reply, exclusions, `input`/`source`) changes the hash and re-runs the judge. An unreadable previous file exits 1; files with no `judge_input_hash` log a warning and every judge runs; conflicting verdicts for one hash use the first and warn. `none` omits judges from `graders[]` and records `skipped_judges: <n>` on the job result (scores are then not comparable with a full run; see [SCORING_METHODOLOGY.md](SCORING_METHODOLOGY.md)). `--previous-results` is rejected with `all` and `none`, and both flags (even `--judges all`) with any phase other than `grade`. The phase logs `[Grade] judges: N reused, M judged, E errored, K skipped`, where errored judges returned no verdict (an LLM or proxy error, a truncated or unparsable reply), carry no hash and are exactly the ones `changed` re-runs; recommendations stay controlled by `recommendations.enabled`. When several artefacts share an eval/model/mode/tools key (for example after re-running the agent phase into the same directory) only the newest (`createdAt`) is graded; the others are logged and skipped. `--eval`, and `--model`/`--mode`/`--tools`/`--agent-type` when passed explicitly, select the artefacts those flags would have produced as jobs (agent-type routing included, so `--agent-type claude-code --model gpt-…` finds the `claude-code` run; `--tools` and `--agent-type` apply to agent artefacts only). Only manifests are read for filtering, so a broken artefact outside the filters does not fail the phase. An explicit `--mode` names the output file as the `all` path would. Incomplete artefacts (no `manifest.json`) are skipped with a warning and never searched inside. `--braintrust` reports from the grade phase; the agent phase ignores it with a warning. Nothing is written when no artefact could be graded.
+- `--phase grade --artifact-dir <dir>`: finds artefacts, loads each eval with its graders, runs graders against the artefact's workspace snapshot and, for a fixture eval, the stored `fixture` block (no tenant or secret is needed), scores, generates recommendations (using the stored skill files; skipped with `recommendations.enabled: false`, which records `recommendations: null`) and writes the same `JobResult` JSON as `all`. Artefacts are read-only (except that an empty `workspace/` dropped by the artefact upload is recreated), so the same artefact can be graded repeatedly. Each successful judge result records `judge_input_hash` in the results JSON (`graders[]`): the sha256 of the exact `/chat/completions` request body (`buildJudgeRequest()` in `graders/llm-judge.ts`, the same function `llmJudge()` sends, over the files/trace/reply text that `buildJudgeEvidence()` in `graders/executors/llm-judge.ts` assembles for the judge executor), so it needs no LLM call to compute and is identical for `--phase all` and `--phase agent` → `--phase grade` on the same artefact (workspace files are listed in sorted order). In a fixture eval, `runGraders()` masks fixture-known secrets by exact value in every judge's input, the same masking the artefact gets, so this holds there too. The one exception is a workspace file whose path holds a known secret: the artefact drops it, so the hashes can differ. It is omitted for non-judge graders and errored judges. The hash does not affect scoring; it is what regrade keys on. `--judges <all|changed|none>` (grade phase only, default `all`) controls the judges: `all` calls the LLM for every judge. `changed` requires one or more `--previous-results <file>` (results JSON from an earlier run; absolute, or relative to the working directory like `--artifact-dir`; never written, so the phase exits 1 before grading if `--output` resolves to one of them); for each judge it builds the request offline with `buildJudgeEvidence()` → `buildJudgeRequest()`, looks the hash up across all previous files, and on a hit reuses the stored verdict (`passed` + `detail`, failures included) with `judge_reused: true` and no `cost_usd`; on a miss it calls `sendJudgeRequest()` as usual. Judges that errored (no hash) and entries written before hashing existed always re-run, and deterministic graders always run. A `level`-only edit reuses the verdict and scores it at the new level; any change to the question/context, judge model/`maxTokens`/`maxCodeChars`, the prompt template or the evidence (files/trace/reply, exclusions, `input`/`source`) changes the hash and re-runs the judge. An unreadable previous file exits 1; files with no `judge_input_hash` log a warning and every judge runs; conflicting verdicts for one hash use the first and warn. `none` omits judges from `graders[]` and records `skipped_judges: <n>` on the job result (scores are then not comparable with a full run; see [SCORING_METHODOLOGY.md](SCORING_METHODOLOGY.md)). `--previous-results` is rejected with `all` and `none`, and both flags (even `--judges all`) with any phase other than `grade`. The phase logs `[Grade] judges: N reused, M judged, E errored, K skipped`, where errored judges returned no verdict (an LLM or proxy error, a truncated or unparsable reply), carry no hash and are exactly the ones `changed` re-runs; recommendations stay controlled by `recommendations.enabled`. When several artefacts share an eval/model/mode/tools key (for example after re-running the agent phase into the same directory) only the newest (`createdAt`) is graded; the others are logged and skipped. `--eval`, and `--model`/`--mode`/`--tools`/`--agent-type` when passed explicitly, select the artefacts those flags would have produced as jobs (agent-type routing included, so `--agent-type claude-code --model gpt-…` finds the `claude-code` run; `--tools` and `--agent-type` apply to agent artefacts only). Only manifests are read for filtering, so a broken artefact outside the filters does not fail the phase. An explicit `--mode` names the output file as the `all` path would. Incomplete artefacts (no `manifest.json`) are skipped with a warning and never searched inside. `--braintrust` reports from the grade phase; the agent phase ignores it with a warning. Nothing is written when no artefact could be graded.
 
 Both partial phases require `--dangerously-skip-sandbox`; the Docker sandbox runs a whole job in one container and is not split.
 

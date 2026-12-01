@@ -442,7 +442,8 @@ describe('runGradePhase — regrade only changed judges', () => {
     judgeRequests = [];
     truncateRepliesFor = undefined;
     stubJudgeFetch();
-    setFrameworkConfig({ ...TEST_CONFIG, recommendations: { enabled: false } });
+    // Off so the counts below cover the eval's own judges; the security judge has its own test.
+    setFrameworkConfig({ ...TEST_CONFIG, recommendations: { enabled: false }, securityJudge: { enabled: false } });
     infos = vi.spyOn(logger, 'info').mockImplementation(() => {});
     warns = vi.spyOn(logger, 'warn').mockImplementation(() => {});
   });
@@ -500,6 +501,25 @@ describe('runGradePhase — regrade only changed judges', () => {
     expect(b2!.judge_input_hash).toMatch(/^[0-9a-f]{64}$/);
     expect(b2!.judge_input_hash).not.toBe(b1!.judge_input_hash);
     expect(logged(infos)).toContain('[Grade] judges: 2 reused, 1 judged, 0 errored, 0 skipped');
+  });
+
+  it('reuses and skips the security judge like any other judge', async () => {
+    setFrameworkConfig({ ...TEST_CONFIG, recommendations: { enabled: false }, securityJudge: { enabled: true } });
+    const root = makeRegradeRoot(threeJudges);
+    const artifacts = join(root, 'art');
+    writeAgentArtifact(artifacts);
+    const first = await regrade(root, artifacts, 'first.json');
+    expect(judgeRequests).toHaveLength(4);
+    expect(judgesOf(first.result).map((g) => g.name)).toContain('Security judge');
+
+    judgeRequests = [];
+    const previousJudges = loadPreviousJudges([first.outputPath]);
+    const second = await regrade(root, artifacts, 'second.json', { judges: 'changed', previousJudges });
+    expect(judgeRequests).toEqual([]);
+    expect(judgesOf(second.result).find((g) => g.name === 'Security judge')).toMatchObject({ judge_reused: true });
+
+    const { result } = await regrade(root, artifacts, 'none.json', { judges: 'none' });
+    expect((result as { skipped_judges?: number }).skipped_judges).toBe(4);
   });
 
   it('reuses the verdict after a level-only edit and scores it at the new level', async () => {
