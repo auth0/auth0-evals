@@ -542,11 +542,12 @@ describe('runGradePhase — regrade only changed judges', () => {
   });
 
   it('--judges none counts only the judges active at the level set, and skips baseline judges too', async () => {
-    const root = makeRegradeRoot([{ question: A }, { question: B }]);
+    // A and B are L4, which baseline (L1-L3) never runs, so only the holistic C is skipped.
+    const root = makeRegradeRoot(threeJudges);
     const artifacts = join(root, 'art');
     writeBaselineArtifact(artifacts);
     const { result } = await regrade(root, artifacts, 'none.json', { judges: 'none' });
-    expect((result as { skipped_judges?: number }).skipped_judges).toBe(2);
+    expect((result as { skipped_judges?: number }).skipped_judges).toBe(1);
     expect(judgeRequests).toEqual([]);
   });
 
