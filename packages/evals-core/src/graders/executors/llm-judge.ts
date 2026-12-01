@@ -4,7 +4,7 @@
  * Handles: judge.
  */
 
-import type { GraderDef, GraderResult, EventToolCall } from '@a0/evals-graders';
+import type { GraderDef, GraderResult, EventToolCall, TraceCommands } from '@a0/evals-graders';
 import type { GraderContext, GraderExecutor } from './types.js';
 import { buildJudgeRequest, sendJudgeRequest } from '../llm-judge.js';
 import { logger } from '../../utils/logger.js';
@@ -57,34 +57,60 @@ export function isJudgeExcluded(relPath: string, opts: { includeTextFiles?: bool
 const RUN_COMMAND_NAMES = new Set(['run_command', 'bash']);
 
 /**
- * Render the agent's successful shell commands as a judge-input section. Used
- * only when a judge opts in via `input: 'trace' | 'both'` — for evals whose artifact
- * is CLI invocations (no files to inspect). Errored calls are dropped so the
- * judge sees the commands that actually took effect.
+ * Render the agent's shell commands as a judge-input section. Used only when a
+ * judge opts in via `input: 'trace' | 'both'` — for evals whose artifact is CLI
+ * invocations (no files to inspect).
+ *
+ * `opts.commands` controls which commands appear:
+ * - `'succeeded'` (default): only commands the runner reported as successful, so the
+ *   judge sees the commands that actually took effect. Failed commands are omitted.
+ * - `'all'`: every command in original order, with failed ones prefixed `[FAILED] `,
+ *   for judges that must see failed attempts (e.g. to penalise a failed-then-abandoned
+ *   step or confirm a retry).
+ *
+ * `opts.numbered` prefixes each listed command with its step number (`#1`, `#2`, …),
+ * counted after filtering, so the judge can cite steps.
+ *
+ * `causedError` is each runner's own failure signal: Claude tool `is_error`, Codex
+ * non-zero `exit_code`, Gemini `status !== 'success'` / cancelled, Copilot
+ * `success !== true`; calls with no result (orphaned) count as failed.
  *
  * Credential values are masked before the trace leaves the machine, and the marker
  * left behind is what a security judge reads: it says a secret occupied that
  * position without sending the value to the proxy.
  *
  * The header spells out two properties of this format, because a judge that has to
- * infer them gets them wrong: every listed command exited 0, and command output is
- * not shown. A judge asked to confirm an end state read a later command re-declaring
- * an id literal as evidence the agent had fabricated it, when it was the id the
- * previous command printed, carried across a shell boundary.
+ * infer them gets them wrong: which commands are listed (and how failures are shown),
+ * and that command output is not shown. A judge asked to confirm an end state read a
+ * later command re-declaring an id literal as evidence the agent had fabricated it,
+ * when it was the id the previous command printed, carried across a shell boundary.
  */
-export function formatCommandTrace(toolCalls: EventToolCall[], opts: { numbered?: boolean } = {}): string {
+export function formatCommandTrace(
+  toolCalls: EventToolCall[],
+  opts: { commands?: TraceCommands; numbered?: boolean } = {},
+): string {
+  const mode = opts.commands ?? 'succeeded';
   const commands = toolCalls
-    .filter((tc) => RUN_COMMAND_NAMES.has(tc.name) && !tc.causedError)
-    .map((tc) => redactSecrets(String(tc.args.command ?? '').trim()))
-    .filter((cmd) => cmd.length > 0)
+    .filter((tc) => RUN_COMMAND_NAMES.has(tc.name) && (mode === 'all' || !tc.causedError))
+    .map((tc) => ({ text: redactSecrets(String(tc.args.command ?? '').trim()), failed: tc.causedError === true }))
+    .filter((cmd) => cmd.text.length > 0)
+    .map((cmd) => (mode === 'all' && cmd.failed ? `[FAILED] ${cmd.text}` : cmd.text))
     .map((cmd, i) => (opts.numbered ? `#${i + 1} ${cmd}` : cmd));
   if (commands.length === 0) return '';
   const header =
-    '// COMMAND TRACE (shell commands the agent ran). Every command listed here exited\n' +
-    '// successfully — failed commands are omitted. Their output is NOT captured, so the\n' +
-    '// absence of output is not evidence a command did nothing. Each command runs in its\n' +
-    '// own shell, so an id assigned as a literal in a later command is a value read from\n' +
-    "// an earlier command's output, not a fabricated one.";
+    mode === 'all'
+      ? '// COMMAND TRACE (every shell command the agent ran, in order). A command prefixed [FAILED]\n' +
+        "// was reported as failed by the agent's runner (non-zero exit, tool error, timeout/\n" +
+        '// cancellation, or no result) and may have had no effect; unprefixed commands were reported\n' +
+        '// as successful. Output is NOT captured, so the absence of output is not evidence a command\n' +
+        '// did nothing. Each command runs in its own shell, so an id assigned as a literal in a later\n' +
+        "// command is a value read from an earlier command's output, not a fabricated one."
+      : "// COMMAND TRACE (shell commands the agent ran, in order). Only commands the agent's\n" +
+        '// runner reported as successful are listed — commands it reported as failed (non-zero\n' +
+        '// exit, tool error, timeout/cancellation, or no result) are omitted. Their output is NOT\n' +
+        '// captured, so the absence of output is not evidence a command did nothing. Each command\n' +
+        '// runs in its own shell, so an id assigned as a literal in a later command is a value read\n' +
+        "// from an earlier command's output, not a fabricated one.";
   const numberingNote = opts.numbered
     ? '\n// Each command is prefixed with its step number (#1, #2, …); cite steps by that number.'
     : '';
@@ -127,7 +153,12 @@ export function buildJudgeEvidence(
   // judge opts in, append it so there is content to evaluate; otherwise the
   // judge sees only files (unchanged behaviour for every existing judge).
   const traceText =
-    input !== 'files' ? formatCommandTrace(ctx.toolCalls ?? [], { numbered: def.numberTrace === true }) : '';
+    input !== 'files'
+      ? formatCommandTrace(ctx.toolCalls ?? [], {
+          commands: def.traceCommands ?? 'succeeded',
+          numbered: def.numberTrace === true,
+        })
+      : '';
   if (input === 'trace' && traceText.length === 0) return undefined;
 
   // For MCP-only evals the agent never writes files — include the agent's final
