@@ -329,7 +329,7 @@ describe('chaos', () => {
 
   it('handles a very long command and a 1 MB path without hanging', () => {
     const t0 = performance.now();
-    expect(run(skillActivated(), [cmd('a '.repeat(500_000) + '.claude/skills/auth0/SKILL.md')])).toBe(true);
+    expect(run(skillActivated(), [cmd('cat ' + 'a '.repeat(500_000) + '.claude/skills/auth0/SKILL.md')])).toBe(true);
     expect(run(skillActivated(), [read('a/'.repeat(500_000))])).toBe(false);
     expect(performance.now() - t0).toBeLessThan(2000);
   });
