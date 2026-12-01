@@ -11,7 +11,7 @@ import { TEST_CONFIG } from './setup-config.js';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { makeTmpDir } from './tmp.js';
 import type { AgentType, EvalConfig, JobResult, RunRecord } from '@a0/evals-core';
 
@@ -81,7 +81,7 @@ skills: ${SKILL}
 Add Auth0 login to the app.
 `;
 
-const GRADERS = `import { contains, notContains, ranCommand, judge, GraderLevel } from '${GRADERS_ABS_PATH}';
+const GRADERS = `import { contains, notContains, ranCommand, judge, GraderLevel } from ${JSON.stringify(pathToFileURL(GRADERS_ABS_PATH).href)};
 export function defineGraders() {
   return [
     contains('Auth0Provider', { level: GraderLevel.L1 }),

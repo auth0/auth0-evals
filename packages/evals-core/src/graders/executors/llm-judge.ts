@@ -6,7 +6,7 @@
 
 import type { GraderDef, GraderResult, EventToolCall } from '@a0/evals-graders';
 import type { GraderContext, GraderExecutor } from './types.js';
-import { llmJudge } from '../llm-judge.js';
+import { buildJudgeRequest, sendJudgeRequest } from '../llm-judge.js';
 import { logger } from '../../utils/logger.js';
 import { redactSecrets } from '../../utils/redact.js';
 
@@ -166,16 +166,37 @@ export const llmJudgeExecutor: GraderExecutor = {
       logger.warn(`[judge] WARNING: content exceeds limit (${judgeText.length} > ${maxCodeChars} chars)`);
     }
 
-    const { passed, detail, inputTokens, outputTokens, judgeInputHash } = await llmJudge({
+    const request = buildJudgeRequest({
       question: def.question!,
       context: def.context,
       code: judgeText,
-      apiKey: ctx.apiKey,
       model,
       baseUrl,
       maxTokens,
       enforceMaxChars,
       maxCodeChars,
+    });
+
+    const prior = ctx.judge.previous?.get(request.judgeInputHash);
+    if (prior) {
+      logger.info('[judge] reused verdict (input unchanged)');
+      return {
+        name: def.name,
+        kind: def.kind,
+        passed: prior.passed,
+        detail: prior.detail,
+        level: def.level,
+        judgeModel: model,
+        judgeInputHash: request.judgeInputHash,
+        judgeReused: true,
+      };
+    }
+
+    const { passed, detail, inputTokens, outputTokens, judgeInputHash } = await sendJudgeRequest(request, {
+      apiKey: ctx.apiKey,
+      baseUrl,
+      model,
+      maxTokens,
     });
 
     return {

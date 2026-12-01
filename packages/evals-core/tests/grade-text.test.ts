@@ -51,4 +51,14 @@ describe('gradeText', () => {
     expect(result).toEqual([{ name: 'mock', passed: true }]);
     expect(existsSync(workspace as string)).toBe(false);
   });
+
+  it('forwards options to runGraders', async () => {
+    const { gradeText } = await import('../src/graders/grade-text.js');
+    const { runGraders } = await import('../src/graders/engine.js');
+    const options = { previousJudges: new Map([['h', { passed: true, detail: 'd' }]]) };
+
+    await gradeText({ graders: [] } as unknown as EvalDefinition, 'text', 'key', undefined, options);
+
+    expect(vi.mocked(runGraders).mock.calls[0][10]).toBe(options);
+  });
 });
