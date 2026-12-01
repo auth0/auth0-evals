@@ -150,6 +150,12 @@ describe('getSkillReads', () => {
       ['tee', 'cat a | tee .claude/skills/auth0/SKILL.md'],
       ['sed -i', "sed -i 's/a/b/' .claude/skills/auth0/SKILL.md"],
       ['sed -ni', "sed -ni 's/a/b/p' .claude/skills/auth0/SKILL.md"],
+      ['sed -n -i', "sed -n -i 's/a/b/p' .claude/skills/auth0/SKILL.md"],
+      ['sed -e then -i', "sed -e 's/a/b/' -i .claude/skills/auth0/SKILL.md"],
+      ['sed -i.bak', "sed -i.bak 's/a/b/' .claude/skills/auth0/SKILL.md"],
+      ['sed --in-place', "sed --in-place 's/a/b/' .claude/skills/auth0/SKILL.md"],
+      ['sed --in-place=.bak', "sed --in-place=.bak 's/a/b/' .claude/skills/auth0/SKILL.md"],
+      ['sed -i after -n in a wrapper', `bash -lc "sed -n -i 's/a/b/p' .codex/skills/auth0/SKILL.md"`],
       ['rm', 'rm .claude/skills/auth0/SKILL.md'],
       ['mv', 'mv .claude/skills/auth0/SKILL.md x'],
       ['cp', 'cp .claude/skills/auth0/SKILL.md x'],
@@ -164,6 +170,48 @@ describe('getSkillReads', () => {
     it('allows sed -n and words that merely contain write names', () => {
       expect(flat([cmd("sed -n '1,5p' .claude/skills/auth0/SKILL.md")])).toEqual(['auth0/SKILL.md']);
       expect(flat([cmd('cat .claude/skills/auth0/references/format.md')])).toEqual(['auth0/references/format.md']);
+    });
+
+    it('allows sed with other options, including a later command that uses -i', () => {
+      expect(flat([cmd("sed -n -e '1,5p' .claude/skills/auth0/SKILL.md")])).toEqual(['auth0/SKILL.md']);
+      expect(flat([cmd("sed -s -n '1,5p' .claude/skills/auth0/SKILL.md | rg -i x")])).toEqual(['auth0/SKILL.md']);
+    });
+
+    it('keeps the whole filename of a quoted operand with spaces', () => {
+      expect(flat([cmd("cat '.claude/skills/auth0/references/a b.md'")])).toEqual(['auth0/references/a b.md']);
+      expect(flat([cmd('cat ".claude/skills/auth0/references/a b.md"')])).toEqual(['auth0/references/a b.md']);
+      expect(flat([cmd(`bash -lc "cat '.codex/skills/auth0/references/a b.md'"`)])).toEqual([
+        'auth0/references/a b.md',
+      ]);
+      expect(flat([cmd(`sed -n '1,5p' '.claude/skills/auth0/a b.md'; cat .claude/skills/auth0/SKILL.md`)])).toEqual([
+        'auth0/a b.md',
+        'auth0/SKILL.md',
+      ]);
+    });
+
+    it.each([
+      ['echo', 'echo .claude/skills/auth0/SKILL.md'],
+      ['ls a file', 'ls .claude/skills/auth0/SKILL.md'],
+      ['ls the skill folder', 'ls .claude/skills/auth0'],
+      ['find', 'find .claude/skills/auth0 -name SKILL.md'],
+      ['echo in a wrapper', `bash -lc "echo .codex/skills/auth0/SKILL.md"`],
+      ['echo piped into cat', 'echo .claude/skills/auth0/SKILL.md | cat'],
+    ])('does not credit a command that does not read file contents: %s', (_label, command) => {
+      expect(getSkillReads([cmd(command)])).toEqual([]);
+    });
+
+    it('does not credit the bare skill folder of a reading command', () => {
+      expect(getSkillReads([cmd('cat .claude/skills/auth0')])).toEqual([]);
+    });
+
+    it('credits only the reading command in a mixed chain', () => {
+      expect(
+        flat([
+          cmd(
+            'ls .claude/skills/auth0/references; cat .claude/skills/auth0/SKILL.md && echo .claude/skills/auth0/x.md',
+          ),
+        ]),
+      ).toEqual(['auth0/SKILL.md']);
     });
 
     it('ignores a skill path inside a decoy that names no skills/ segment', () => {

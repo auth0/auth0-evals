@@ -43,6 +43,7 @@ const isWordChar = (c: string): boolean =>
   (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c === '_';
 const isLetter = (c: string): boolean => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
 const isSpace = (c: string): boolean => /\s/.test(c);
+const SEPARATORS = ';&|';
 const WRITE_WORDS = new Set(['tee', 'mv', 'cp', 'rm']);
 
 /**
@@ -78,24 +79,122 @@ function hasWriteOp(cmd: string): boolean {
   return false;
 }
 
-/** After the word `sed` ending at `from`: whitespace, then `-` and a letter run that contains `i`. */
+/** True when an in-place option (`-i`, `-ni`, `-i.bak`, `--in-place[=SUF]`) follows `sed` anywhere before the next separator. */
 function sedInPlaceFollows(cmd: string, from: number): boolean {
   const n = cmd.length;
   let j = from;
-  while (j < n && isSpace(cmd.charAt(j))) j++;
-  if (j === from || cmd.charAt(j) !== '-') return false;
-  j++;
-  while (j < n && isLetter(cmd.charAt(j))) {
-    if (cmd.charAt(j) === 'i') return true;
-    j++;
+  while (j < n) {
+    const c = cmd.charAt(j);
+    if (c === ';' || c === '&' || c === '|' || c === '\n') return false;
+    if (isSpace(c)) {
+      j++;
+      continue;
+    }
+    let k = j;
+    while (k < n && !isSpace(cmd.charAt(k)) && !SEPARATORS.includes(cmd.charAt(k))) k++;
+    if (c === '-') {
+      if (cmd.startsWith('--in-place', j)) return true;
+      if (cmd.charAt(j + 1) !== '-') {
+        for (let m = j + 1; m < k && isLetter(cmd.charAt(m)); m++) {
+          if (cmd.charAt(m) === 'i') return true;
+        }
+      }
+    }
+    j = k;
   }
   return false;
 }
 
-/** Candidate skill path tokens inside a shell command; empty when the command has a write operator. */
+/** Commands that read the contents of their file operands. Anything else (`echo`, `ls`, ...) is not a read. */
+const READ_COMMANDS = new Set([
+  'cat',
+  'head',
+  'tail',
+  'sed',
+  'rg',
+  'grep',
+  'egrep',
+  'fgrep',
+  'less',
+  'more',
+  'nl',
+  'bat',
+  'tac',
+]);
+const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash']);
+const PLACEHOLDER = '\u0001';
+const UNQUOTED_OPERAND_STOP = /[;&|<>$`'"\n]/;
+
+/**
+ * A quoted span is one path operand (it may contain spaces) when its first word
+ * is a skill path and it holds no shell syntax; a quoted chain such as
+ * `"cat a; sed ..."` starts with a command word and is scanned instead.
+ */
+function isQuotedOperand(inner: string): boolean {
+  if (UNQUOTED_OPERAND_STOP.test(inner)) return false;
+  let end = 0;
+  while (end < inner.length && !isSpace(inner.charAt(end))) end++;
+  return inner.slice(0, end).includes('skills/');
+}
+
+/** Replace quoted path operands with placeholders and every other quote with a space. */
+function stripQuotes(cmd: string, operands: string[]): string {
+  const parts: string[] = [];
+  const n = cmd.length;
+  let i = 0;
+  let last = 0;
+  while (i < n) {
+    const c = cmd.charAt(i);
+    if (c === "'" || c === '"') {
+      const end = cmd.indexOf(c, i + 1);
+      if (end > 0) {
+        const inner = cmd.slice(i + 1, end);
+        if (isQuotedOperand(inner)) {
+          parts.push(cmd.slice(last, i), ` ${PLACEHOLDER}${operands.length}${PLACEHOLDER} `);
+          operands.push(inner);
+          i = end + 1;
+          last = i;
+          continue;
+        }
+      }
+      parts.push(cmd.slice(last, i), ' ');
+      last = i + 1;
+    }
+    i++;
+  }
+  parts.push(cmd.slice(last));
+  return parts.join('');
+}
+
+/**
+ * Skill path operands of the file-reading commands in a shell command; empty
+ * when the command has a write operator. Quoted operands keep their spaces,
+ * `bash -lc "..."` wrappers are looked through, and commands that do not read
+ * file contents (`echo`, `ls`) never contribute a path.
+ */
 function pathsFromCommand(cmd: unknown): string[] {
   if (typeof cmd !== 'string' || hasWriteOp(cmd)) return [];
-  return cmd.split(/[\s;&|'"()]+/).filter((t) => t.includes('skills/'));
+  const operands: string[] = [];
+  const out: string[] = [];
+  for (const segment of stripQuotes(cmd, operands).split(/[;&|()\n]+/)) {
+    const tokens = segment.split(/\s+/).filter((t) => t !== '');
+    let at = 0;
+    // `bash -lc "cat a"` leaves `bash -lc cat a`: the command starts after the -c flag.
+    const shell = tokens[0]?.slice(tokens[0].lastIndexOf('/') + 1);
+    if (shell !== undefined && SHELLS.has(shell)) {
+      const flag = tokens.findIndex((t, idx) => idx > 0 && /^-[a-zA-Z]*c[a-zA-Z]*$/.test(t));
+      if (flag < 0) continue;
+      at = flag + 1;
+    }
+    const head = tokens[at];
+    if (head === undefined || !READ_COMMANDS.has(head.slice(head.lastIndexOf('/') + 1))) continue;
+    for (const t of tokens.slice(at + 1)) {
+      const isOperand = t.length > 2 && t.startsWith(PLACEHOLDER) && t.endsWith(PLACEHOLDER);
+      const operand = isOperand ? operands[Number(t.slice(1, -1))] : t;
+      if (operand !== undefined && !operand.startsWith('-') && operand.includes('skills/')) out.push(operand);
+    }
+  }
+  return out;
 }
 
 /** Own, non-inherited property read so `__proto__` / `constructor` tricks are never followed. */
@@ -135,7 +234,7 @@ export function getSkillReads(toolCalls: readonly EventToolCall[]): SkillPath[] 
     else if (name === 'run_command') paths = pathsFromCommand(ownValue(args, 'command'));
     for (const p of paths) {
       const r = parseSkillPath(p);
-      if (!r) continue;
+      if (!r || (name === 'run_command' && r.rel.length === 0)) continue;
       const key = [r.skill, ...r.rel].join('\u0000');
       if (seen.has(key)) continue;
       seen.add(key);
