@@ -11,17 +11,26 @@ import {
   buildJudgeEvidence,
   llmJudgeExecutor,
 } from '../../src/graders/executors/llm-judge.js';
+import { buildJudgeRequest } from '../../src/graders/llm-judge.js';
 import type { EventToolCall } from '@a0/evals-graders';
 import { compileExecutor } from '../../src/graders/executors/compile.js';
-import type { GraderContext } from '../../src/graders/executors/types.js';
+import type { GraderContext, JudgeVerdicts } from '../../src/graders/executors/types.js';
 
 // Mock the underlying judge LLM call so the executor tests exercise the
 // includeCommandTrace gate without hitting the network. The mock records the
 // `code` it was handed so tests can assert on what the executor sent.
 const llmJudgeMock = vi.hoisted(() => vi.fn());
-vi.mock('../../src/graders/llm-judge.js', () => ({
-  llmJudge: llmJudgeMock,
+vi.mock('../../src/graders/llm-judge.js', async (importActual) => ({
+  ...(await importActual<typeof import('../../src/graders/llm-judge.js')>()),
+  sendJudgeRequest: llmJudgeMock,
 }));
+
+/** The user prompt (which embeds the judge's `code`) of the nth request the executor sent. */
+function sentCode(n = 0): string | undefined {
+  const request = llmJudgeMock.mock.calls[n]?.[0] as { payload: string } | undefined;
+  if (!request) return undefined;
+  return (JSON.parse(request.payload) as { messages: { role: string; content: string }[] }).messages[1]!.content;
+}
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -539,7 +548,7 @@ describe('llmJudgeExecutor — includeCommandTrace gate', () => {
     await llmJudgeExecutor.execute(def, judgeCtx({ 'app.ts': 'console.log(1)' }, trace));
 
     expect(llmJudgeMock).toHaveBeenCalledOnce();
-    const { code } = llmJudgeMock.mock.calls[0][0];
+    const code = sentCode()!;
     expect(code).toContain('// COMMAND TRACE');
     expect(code).toContain('auth0 api put guardian/policies');
   });
@@ -548,7 +557,7 @@ describe('llmJudgeExecutor — includeCommandTrace gate', () => {
     const def = makeDef({ kind: 'judge', question: 'Is this correct?', input: 'trace', numberTrace: true });
     await llmJudgeExecutor.execute(def, judgeCtx({}, trace));
 
-    const { code } = llmJudgeMock.mock.calls[0][0];
+    const code = sentCode()!;
     expect(code).toContain('#1 auth0 api put guardian/policies');
     expect(code).toContain('cite steps by that number');
   });
@@ -557,7 +566,7 @@ describe('llmJudgeExecutor — includeCommandTrace gate', () => {
     const def = makeDef({ kind: 'judge', question: 'Is this correct?', input: 'both', traceFirst: true });
     await llmJudgeExecutor.execute(def, judgeCtx({ 'app.ts': 'console.log(1)' }, trace));
 
-    const { code } = llmJudgeMock.mock.calls[0][0];
+    const code = sentCode()!;
     expect(code.indexOf('// COMMAND TRACE')).toBeGreaterThanOrEqual(0);
     expect(code.indexOf('// COMMAND TRACE')).toBeLessThan(code.indexOf('// FILE: app.ts'));
   });
@@ -566,7 +575,7 @@ describe('llmJudgeExecutor — includeCommandTrace gate', () => {
     const def = makeDef({ kind: 'judge', question: 'Is this correct?', input: 'files' });
     await llmJudgeExecutor.execute(def, judgeCtx({ 'app.ts': 'console.log(1)', 'tokens.txt': 'tok' }, trace));
 
-    const { code } = llmJudgeMock.mock.calls[0][0];
+    const code = sentCode()!;
     expect(code).toContain('// FILE: app.ts');
     expect(code).not.toContain('// FILE: tokens.txt');
   });
@@ -575,7 +584,7 @@ describe('llmJudgeExecutor — includeCommandTrace gate', () => {
     const def = makeDef({ kind: 'judge', question: 'Is this correct?', input: 'files', includeTextFiles: true });
     await llmJudgeExecutor.execute(def, judgeCtx({ 'tokens.txt': 'tok', 'README.md': '# docs' }, trace));
 
-    const { code } = llmJudgeMock.mock.calls[0][0];
+    const code = sentCode()!;
     expect(code).toContain('// FILE: tokens.txt');
     expect(code).not.toContain('// FILE: README.md');
   });
@@ -584,7 +593,7 @@ describe('llmJudgeExecutor — includeCommandTrace gate', () => {
     const def = makeDef({ kind: 'judge', question: 'Is this correct?', input: 'both' });
     await llmJudgeExecutor.execute(def, judgeCtx({ 'app.ts': 'console.log(1)' }, trace));
 
-    const { code } = llmJudgeMock.mock.calls[0][0];
+    const code = sentCode()!;
     expect(code.indexOf('// FILE: app.ts')).toBeGreaterThanOrEqual(0);
     expect(code.indexOf('// FILE: app.ts')).toBeLessThan(code.indexOf('// COMMAND TRACE'));
     expect(code).not.toContain('#1 ');
@@ -594,7 +603,7 @@ describe('llmJudgeExecutor — includeCommandTrace gate', () => {
     const def = makeDef({ kind: 'judge', question: 'Is this correct?', includeCommandTrace: false });
     await llmJudgeExecutor.execute(def, judgeCtx({ 'app.ts': 'console.log(1)' }, trace));
 
-    const { code } = llmJudgeMock.mock.calls[0][0];
+    const code = sentCode()!;
     expect(code).not.toContain('// COMMAND TRACE');
     expect(code).not.toContain('guardian/policies');
     expect(code).toContain('app.ts');
@@ -604,7 +613,7 @@ describe('llmJudgeExecutor — includeCommandTrace gate', () => {
     const def = makeDef({ kind: 'judge', question: 'Is this correct?' });
     await llmJudgeExecutor.execute(def, judgeCtx({ 'app.ts': 'console.log(1)' }, trace));
 
-    const { code } = llmJudgeMock.mock.calls[0][0];
+    const code = sentCode()!;
     expect(code).not.toContain('// COMMAND TRACE');
   });
 
@@ -616,7 +625,7 @@ describe('llmJudgeExecutor — includeCommandTrace gate', () => {
         makeDef({ kind: 'judge', question: 'Is this correct?', ...overrides }),
         ctx,
       );
-      const code: string | undefined = llmJudgeMock.mock.calls[0]?.[0].code;
+      const code = sentCode();
       return { result, code };
     };
 
@@ -721,7 +730,17 @@ describe('buildJudgeEvidence', () => {
 
     await llmJudgeExecutor.execute(def, ctx);
 
-    expect(llmJudgeMock.mock.calls[0][0].code).toBe(buildJudgeEvidence(def, ctx)!.text);
+    expect(llmJudgeMock.mock.calls[0][0].payload).toBe(
+      buildJudgeRequest({
+        question: def.question!,
+        code: buildJudgeEvidence(def, ctx)!.text,
+        model: 'm',
+        baseUrl: 'https://proxy.example',
+        maxTokens: 1,
+        maxCodeChars: 32768,
+        enforceMaxChars: true,
+      }).payload,
+    );
   });
 
   it('returns undefined for a trace-only judge when no commands ran', () => {
@@ -772,5 +791,107 @@ describe('compile executor', () => {
     const res = await compileExecutor.execute(def, makeCtx({}));
     expect(res.passed).toBe(false);
     expect(res.detail).toContain('compile was not run');
+  });
+});
+
+// ── llmJudgeExecutor: verdict reuse ──────────────────────────────────────────
+
+describe('llmJudgeExecutor — verdict reuse', () => {
+  const JUDGE_CTX = {
+    model: 'claude-opus-5',
+    baseUrl: 'https://proxy.example',
+    maxTokens: 4096,
+    maxCodeChars: 32768,
+    enforceMaxChars: false,
+  };
+  const files = { 'app.ts': 'console.log(1)' };
+  const def = makeDef({ kind: 'judge', question: 'Is this correct?', level: GraderLevel.L2 });
+
+  const requestFor = (question: string) =>
+    buildJudgeRequest({ ...JUDGE_CTX, question, code: buildJudgeEvidence(def, { files, agentText: '' })!.text });
+
+  function ctxWith(previous?: JudgeVerdicts): GraderContext {
+    return { ...makeCtx(files), apiKey: 'test-key', judge: { ...JUDGE_CTX, previous } };
+  }
+
+  beforeEach(() => {
+    llmJudgeMock.mockReset();
+    llmJudgeMock.mockResolvedValue({
+      passed: true,
+      detail: 'fresh',
+      inputTokens: 5,
+      outputTokens: 6,
+      judgeInputHash: 'h',
+    });
+  });
+
+  it('reuses a matching verdict without calling the LLM', async () => {
+    const { judgeInputHash } = requestFor(def.question!);
+    const result = await llmJudgeExecutor.execute(
+      def,
+      ctxWith(new Map([[judgeInputHash, { passed: true, detail: 'old detail' }]])),
+    );
+    expect(llmJudgeMock).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      name: def.name,
+      kind: 'judge',
+      passed: true,
+      detail: 'old detail',
+      level: GraderLevel.L2,
+      judgeModel: 'claude-opus-5',
+      judgeInputHash,
+      judgeReused: true,
+    });
+    expect(result.inputTokens).toBeUndefined();
+    expect(result.outputTokens).toBeUndefined();
+  });
+
+  it('reuses a previously failed verdict as a failure', async () => {
+    const { judgeInputHash } = requestFor(def.question!);
+    const result = await llmJudgeExecutor.execute(
+      def,
+      ctxWith(new Map([[judgeInputHash, { passed: false, detail: 'Judge (m): no' }]])),
+    );
+    expect(llmJudgeMock).not.toHaveBeenCalled();
+    expect(result.passed).toBe(false);
+    expect(result.detail).toBe('Judge (m): no');
+    expect(result.judgeReused).toBe(true);
+  });
+
+  it('uses the current def level, not the one recorded earlier', async () => {
+    const { judgeInputHash } = requestFor(def.question!);
+    const result = await llmJudgeExecutor.execute(
+      { ...def, level: GraderLevel.L3 },
+      ctxWith(new Map([[judgeInputHash, { passed: true, detail: 'd' }]])),
+    );
+    expect(result.level).toBe(GraderLevel.L3);
+  });
+
+  it('sends exactly the built request on a miss', async () => {
+    const expected = requestFor(def.question!);
+    const result = await llmJudgeExecutor.execute(def, ctxWith(new Map()));
+    expect(llmJudgeMock).toHaveBeenCalledOnce();
+    expect(llmJudgeMock.mock.calls[0][0]).toEqual(expected);
+    expect(llmJudgeMock.mock.calls[0][1]).toMatchObject({ apiKey: 'test-key', model: 'claude-opus-5' });
+    expect(result.judgeReused).toBeUndefined();
+    expect(result.inputTokens).toBe(5);
+  });
+
+  it('misses when the previous map only has an entry for a different question', async () => {
+    const other = requestFor('Is this something else?');
+    await llmJudgeExecutor.execute(def, ctxWith(new Map([[other.judgeInputHash, { passed: true, detail: 'x' }]])));
+    expect(llmJudgeMock).toHaveBeenCalledOnce();
+  });
+
+  it('still fails a trace-only judge with no trace, without any lookup', async () => {
+    const get = vi.fn();
+    const result = await llmJudgeExecutor.execute(
+      makeDef({ kind: 'judge', question: 'Is this correct?', input: 'trace' }),
+      ctxWith({ get } as never),
+    );
+    expect(result.passed).toBe(false);
+    expect(result.detail).toBe('no command trace available for judge');
+    expect(get).not.toHaveBeenCalled();
+    expect(llmJudgeMock).not.toHaveBeenCalled();
   });
 });

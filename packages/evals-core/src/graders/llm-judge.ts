@@ -150,10 +150,25 @@ export function buildJudgeRequest(
   return { payload, judgeInputHash: createHash('sha256').update(payload).digest('hex') };
 }
 
+/** Builds the judge request from `opts` and sends it. */
 export async function llmJudge(opts: LlmJudgeOptions): Promise<LlmJudgeResult> {
+  const { apiKey, model, baseUrl, maxTokens } = opts;
+  return sendJudgeRequest(buildJudgeRequest(opts), { apiKey, baseUrl, model, maxTokens });
+}
+
+/**
+ * Sends a request built by {@link buildJudgeRequest} and parses the verdict. `model` and
+ * `maxTokens` only label errors; they must match what the request was built with.
+ *
+ * @throws JudgeError on transport failure, truncation or an unparseable verdict.
+ */
+export async function sendJudgeRequest(
+  request: JudgeRequest,
+  opts: { apiKey: string; baseUrl: string; model: string; maxTokens?: number },
+): Promise<LlmJudgeResult> {
   const { apiKey, model, baseUrl } = opts;
   const judgeMaxTokens = opts.maxTokens ?? JUDGE_DEFAULT_MAX_TOKENS;
-  const { payload, judgeInputHash } = buildJudgeRequest(opts);
+  const { payload, judgeInputHash } = request;
 
   try {
     const data = await withRetry(async () => {

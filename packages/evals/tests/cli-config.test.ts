@@ -441,3 +441,59 @@ describe('parseRunConfig — grade filters', () => {
     expect(parse(...GRADE, '--model', 'gpt-5.6-sol').gradeFilters).toEqual({ models: ['gpt-5.6-sol'] });
   });
 });
+
+// ── --judges / --previous-results ────────────────────────────────────────────
+
+describe('parseRunConfig — --judges and --previous-results', () => {
+  const GRADE = ['--phase', 'grade', '--artifact-dir', 'out/art', '--dangerously-skip-sandbox'];
+
+  it('defaults to judges all and no previous results', () => {
+    const cfg = parse();
+    expect(cfg.judges).toBe('all');
+    expect(cfg.previousResults).toEqual([]);
+  });
+
+  it('accepts --judges all and none with --phase grade', () => {
+    expect(parse(...GRADE, '--judges', 'all').judges).toBe('all');
+    expect(parse(...GRADE, '--judges', 'none').judges).toBe('none');
+  });
+
+  it('accepts --judges changed with one or more --previous-results', () => {
+    const one = parse(...GRADE, '--judges', 'changed', '--previous-results', 'a.json');
+    expect(one.judges).toBe('changed');
+    expect(one.previousResults).toEqual(['a.json']);
+    const two = parse(...GRADE, '--judges', 'changed', '--previous-results', 'a.json', '--previous-results', 'b.json');
+    expect(two.previousResults).toEqual(['a.json', 'b.json']);
+  });
+
+  it('rejects an invalid --judges value', () => {
+    expect(() => parse(...GRADE, '--judges', 'some')).toThrow('process.exit(1)');
+  });
+
+  it('rejects --judges changed without --previous-results', () => {
+    expect(() => parse(...GRADE, '--judges', 'changed')).toThrow('process.exit(1)');
+  });
+
+  it.each(['all', 'none'])('rejects --previous-results with --judges %s', (mode) => {
+    expect(() => parse(...GRADE, '--judges', mode, '--previous-results', 'a.json')).toThrow('process.exit(1)');
+  });
+
+  it('rejects --previous-results without --judges', () => {
+    expect(() => parse(...GRADE, '--previous-results', 'a.json')).toThrow('process.exit(1)');
+  });
+
+  it.each([['all'], ['agent']])('rejects the flags with --phase %s', (phase) => {
+    const phaseArgs =
+      phase === 'all' ? [] : ['--phase', phase, '--artifact-dir', 'out/art', '--dangerously-skip-sandbox'];
+    expect(() => parse(...phaseArgs, '--judges', 'none')).toThrow('process.exit(1)');
+    expect(() => parse(...phaseArgs, '--judges', 'changed', '--previous-results', 'a.json')).toThrow('process.exit(1)');
+    expect(() => parse(...phaseArgs, '--previous-results', 'a.json')).toThrow('process.exit(1)');
+  });
+
+  it('rejects even an explicit --judges all outside the grade phase', () => {
+    expect(() => parse('--judges', 'all')).toThrow('process.exit(1)');
+    expect(() =>
+      parse('--phase', 'agent', '--artifact-dir', 'a', '--dangerously-skip-sandbox', '--judges', 'all'),
+    ).toThrow('process.exit(1)');
+  });
+});

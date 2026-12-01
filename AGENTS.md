@@ -33,6 +33,9 @@ npm run evals -- --eval react_quickstart --mode agent --keep-workspace
 # Grade scripted reference and mutant solutions for a tenant fixture eval (no LLM)
 npm run replay -- --eval <id>
 
+# Regrade a stored artefact, re-running only judges whose input changed
+npm run evals -- --phase grade --artifact-dir <dir> --dangerously-skip-sandbox --judges changed --previous-results first.json --output regrade.json
+
 # Generate HTML report
 npm run report
 

@@ -49,6 +49,8 @@ export interface GraderResult {
    * A missing hash means the verdict must be re-run, never reused.
    */
   judgeInputHash?: string;
+  /** true when the verdict was reused from previous results because the judge input hash was unchanged; judge graders only. */
+  judgeReused?: boolean;
 }
 
 export interface GraderDef {

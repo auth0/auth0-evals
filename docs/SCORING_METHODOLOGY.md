@@ -77,7 +77,9 @@ Discovery calls (`list`, `show`, `--help`) excluded — Setup Speed/Friction alr
 
 A holistic judge closes out whatever those three miss — the one subjective check in the set.
 
-Each successful judge result in the results JSON `graders` array (and `scores-axis.json`) carries `judge_input_hash`: the sha256 of the exact request body sent to the judge endpoint (model, `max_tokens`, thinking setting, system prompt, and user prompt including the workspace/trace/reply corpus after exclusions and truncation). It is absent on non-judge graders and on judges that errored. It is bookkeeping for detecting whether a judge's input changed between runs and has no effect on scoring.
+Each successful judge result in the results JSON `graders` array (and `scores-axis.json`) carries `judge_input_hash`: the sha256 of the exact request body sent to the judge endpoint (model, `max_tokens`, thinking setting, system prompt, and user prompt including the workspace/trace/reply corpus after exclusions and truncation). It is absent on non-judge graders and on judges that errored. It is bookkeeping for detecting whether a judge's input changed between runs and has no effect on scoring itself.
+
+Regrade (`--phase grade --judges changed --previous-results <file>`) reuses a stored verdict (`passed` + `detail`) when its hash matches, marks the entry `judge_reused: true`, and scores it exactly like a fresh verdict, including at a new `level` if only the level changed. Reused judges carry no `cost_usd`, so `judge_cost_usd` covers only judges that actually ran. With `--judges none`, judges are omitted from `graders[]` and the job result records `skipped_judges: <n>`; the grader pass rate and dimensions are computed over the graders that ran (the holistic judge feeds Correctness), so that overall score is not comparable with a full run, though deterministic pass/fail is.
 
 **Hallucination — 15%.** L2 only. Two guiding principles:
 1. Invented — the package, method, or field doesn't exist at all.

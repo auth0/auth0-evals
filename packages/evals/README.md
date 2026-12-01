@@ -143,6 +143,8 @@ a0-eval [options]
 | `--dangerously-skip-sandbox` | flag | off | Skip Docker sandbox (see warning below) |
 | `--phase <phase>` | `all`, `agent`, `grade` | `all` | `agent` runs the model and writes a run artefact (no grader files needed); `grade` grades stored artefacts (newest per eval/model/mode/tools; explicit `--eval`/`--model`/`--mode`/`--tools`/`--agent-type` filter them) and emits the usual results. `agent`/`grade` require `--artifact-dir` and `--dangerously-skip-sandbox`; `agent` rejects `--output` (it writes no scores file) |
 | `--artifact-dir <dir>` | path | — | Where `--phase agent` writes artefacts (`<dir>/<eval>-<model>-<mode>[-<tools>]-<rand>/`) and `--phase grade` reads them. Artefacts hold unredacted traces and agent-written files (e.g. `.env`): treat them as sensitive |
+| `--judges <mode>` | `all`, `changed`, `none` | `all` | `--phase grade` only (rejected with any other phase, even as `all`). `all` calls the LLM for every judge; `changed` reuses the stored verdict (pass or fail) of any judge whose `judge_input_hash` appears in `--previous-results` (marked `judge_reused: true`, no `cost_usd`) and re-runs the rest; `none` skips judges (omitted from `graders[]`, `skipped_judges` recorded; the score is not comparable with a full run). Deterministic graders always run. Logs `[Grade] judges: N reused, M judged, E errored, K skipped`; errored judges returned no verdict (for example an LLM error or a truncated reply), have no `judge_input_hash`, and are re-run by `changed` |
+| `--previous-results <file>` | path | — | Repeatable. Results JSON from an earlier run (e.g. a `scores-*.json`), required with `--judges changed` and rejected otherwise. Absolute, or relative to the working directory like `--artifact-dir`. Verdicts are looked up by hash across all files; the first wins if two disagree (with a warning). Never written: the phase exits 1 if `--output` resolves to one of these files, or if a file is missing or unparsable |
 | `--braintrust` | flag | off | Log results to Braintrust |
 | `--no-security-judge` | flag | off | Skip the security judge on agent runs |
 | `--config <path>` | file path | auto-discovered | Path to `eval.config.js` (overrides auto-discovery) |
@@ -164,6 +166,10 @@ a0-eval --model claude-sonnet-4-6 --model gpt-5.4 --mode agent --tools mcp
 
 # Keep workspace for debugging
 a0-eval --eval react_quickstart --mode agent --keep-workspace
+
+# Regrade stored artefacts, calling the LLM only for judges whose input changed
+a0-eval --phase grade --artifact-dir /abs/artefacts --dangerously-skip-sandbox \
+  --judges changed --previous-results /abs/previous/scores-agent.json --output regrade.json
 ```
 
 ### `a0-eval report`
