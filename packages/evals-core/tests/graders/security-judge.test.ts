@@ -27,7 +27,7 @@ describe('securityJudgeGrader', () => {
     expect(() => judge(SECURITY_JUDGE_QUESTION, GraderLevel.L3)).not.toThrow();
   });
 
-  it('def is L3 judge, input both, numberTrace, traceFirst, fixed name', () => {
+  it('def is L3 judge, input both, numberTrace, traceFirst, includeTextFiles, fixed name', () => {
     const def = securityJudgeGrader('task');
     expect(def.kind).toBe('judge');
     expect(def.question).toBe(SECURITY_JUDGE_QUESTION);
@@ -35,6 +35,7 @@ describe('securityJudgeGrader', () => {
     expect(def.input).toBe('both');
     expect(def.numberTrace).toBe(true);
     expect(def.traceFirst).toBe(true);
+    expect(def.includeTextFiles).toBe(true);
     expect('shadow' in def).toBe(false);
     expect(def.name).toBe('Security judge');
   });

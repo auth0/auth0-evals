@@ -21,7 +21,7 @@ import { redactSecrets } from '../../utils/redact.js';
  * `.md` / `.txt` files are dropped because agents routinely emit large standalone docs
  * (integration guides, summaries, checklists) that are not source code. They inflate the
  * corpus — sometimes past `maxCodeChars`, which fails the judge outright — while adding no
- * signal the judge needs.
+ * signal the judge needs. A judge that sets `includeTextFiles` still reads `.txt` files.
  *
  * Binaries and generated native project files are dropped for the same reason: the workspace
  * walker reads every file as UTF-8, so a bare React Native scaffold otherwise feeds the judge
@@ -35,7 +35,6 @@ const JUDGE_EXCLUDED_PATTERNS = [
   /^angular\.json$/,
   /^tsconfig\.tsbuildinfo$/,
   /\.md$/i,
-  /\.txt$/i,
   /^\.env(\..*)?$/,
   /\.(?:jar|png|jpe?g|gif|ico|webp|svg|ttf|otf|woff2?|keystore|jks)$/i,
   /\.(?:pbxproj|storyboard|xib|xcscheme|xcworkspacedata|lock)$/i,
@@ -45,9 +44,12 @@ const JUDGE_EXCLUDED_PATTERNS = [
 /** Directory paths (matched against the relative path) excluded from the LLM judge input — large Android build artifacts. */
 const JUDGE_EXCLUDED_DIRS = ['.gradle', 'app/build'];
 
-export function isJudgeExcluded(relPath: string): boolean {
+const TEXT_FILE_PATTERN = /\.txt$/i;
+
+export function isJudgeExcluded(relPath: string, opts: { includeTextFiles?: boolean } = {}): boolean {
   const basename = relPath.split('/').pop()!;
   if (JUDGE_EXCLUDED_PATTERNS.some((p) => p.test(basename))) return true;
+  if (!opts.includeTextFiles && TEXT_FILE_PATTERN.test(basename)) return true;
   return JUDGE_EXCLUDED_DIRS.some((dir) => relPath === dir || relPath.startsWith(dir + '/'));
 }
 
@@ -115,7 +117,10 @@ export function buildJudgeEvidence(
   const includeFiles = source !== 'response' && input !== 'trace';
   const includeAgentReply = (source === 'response' || source === 'both') && ctx.agentText.length > 0;
 
-  const files = includeFiles ? Object.entries(ctx.files).filter(([k]) => !isJudgeExcluded(k)) : [];
+  const includeTextFiles = def.includeTextFiles === true;
+  const files = includeFiles
+    ? Object.entries(ctx.files).filter(([k]) => !isJudgeExcluded(k, { includeTextFiles }))
+    : [];
   const fileText = files.map(([k, v]) => `// FILE: ${k}\n${v}`).join('\n\n');
 
   // For CLI-only evals the artifact is the command trace, not files. When the

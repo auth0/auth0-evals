@@ -96,6 +96,11 @@ export interface GraderDef {
    */
   traceFirst?: boolean;
   /**
+   * Internal, judge graders only. Include `.txt` workspace files, which judges skip by
+   * default, so the judge can see a credential saved to a plaintext file. Off by default.
+   */
+  includeTextFiles?: boolean;
+  /**
    * Where to search for the needle / pattern / judge input.
    *
    * - `'files'` (default) — workspace files only (existing behavior, unchanged).

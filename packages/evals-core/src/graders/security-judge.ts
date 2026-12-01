@@ -26,6 +26,7 @@ export function securityJudgeGrader(taskPrompt: string): GraderDef {
     name: 'Security judge',
     numberTrace: true,
     traceFirst: true,
+    includeTextFiles: true,
   };
 }
 

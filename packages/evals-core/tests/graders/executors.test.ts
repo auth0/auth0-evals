@@ -562,6 +562,24 @@ describe('llmJudgeExecutor — includeCommandTrace gate', () => {
     expect(code.indexOf('// COMMAND TRACE')).toBeLessThan(code.indexOf('// FILE: app.ts'));
   });
 
+  it('skips .txt files by default', async () => {
+    const def = makeDef({ kind: 'judge', question: 'Is this correct?', input: 'files' });
+    await llmJudgeExecutor.execute(def, judgeCtx({ 'app.ts': 'console.log(1)', 'tokens.txt': 'tok' }, trace));
+
+    const { code } = llmJudgeMock.mock.calls[0][0];
+    expect(code).toContain('// FILE: app.ts');
+    expect(code).not.toContain('// FILE: tokens.txt');
+  });
+
+  it('includes .txt files when def.includeTextFiles, and still skips .md', async () => {
+    const def = makeDef({ kind: 'judge', question: 'Is this correct?', input: 'files', includeTextFiles: true });
+    await llmJudgeExecutor.execute(def, judgeCtx({ 'tokens.txt': 'tok', 'README.md': '# docs' }, trace));
+
+    const { code } = llmJudgeMock.mock.calls[0][0];
+    expect(code).toContain('// FILE: tokens.txt');
+    expect(code).not.toContain('// FILE: README.md');
+  });
+
   it('default order unchanged without traceFirst', async () => {
     const def = makeDef({ kind: 'judge', question: 'Is this correct?', input: 'both' });
     await llmJudgeExecutor.execute(def, judgeCtx({ 'app.ts': 'console.log(1)' }, trace));
