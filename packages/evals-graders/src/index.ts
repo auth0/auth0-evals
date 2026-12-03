@@ -38,3 +38,7 @@ export {
   tenantState,
   secretNotExposed,
 } from './primitives.js';
+
+// Skill grader primitives
+export { skillActivated, skillNotActivated, readSkillReference, notReadSkillReference } from './skill-primitives.js';
+export type { SkillReferenceOptions } from './skill-primitives.js';

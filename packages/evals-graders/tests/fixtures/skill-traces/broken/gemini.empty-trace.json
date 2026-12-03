@@ -1,0 +1,104 @@
+{
+  "meta": {
+    "runner": "gemini",
+    "evalId": "nextjs_quickstart",
+    "model": "gemini-3.8-flash",
+    "mode": "agent",
+    "tools": [
+      "mcp",
+      "skills"
+    ],
+    "capturedAt": "2026-11-13T03:31:08.080Z",
+    "source": "auth0-evals-runner actions run 43358506569",
+    "schemaVersion": 1,
+    "note": "args strings capped at 500 chars, result previews at 300; paths, emails, tenants and secrets scrubbed",
+    "mutant": "empty-trace",
+    "why": "proxy returned no tool calls, or the run was truncated to nothing"
+  },
+  "toolCalls": [],
+  "assertions": [
+    {
+      "id": "A1",
+      "grader": "skillActivated",
+      "args": [
+        "auth0"
+      ],
+      "expect": false
+    },
+    {
+      "id": "A2",
+      "grader": "skillNotActivated",
+      "args": [
+        "auth0"
+      ],
+      "expect": true
+    },
+    {
+      "id": "A3",
+      "grader": "readSkillReference",
+      "args": [
+        "references/framework-nextjs/index.md"
+      ],
+      "expect": false
+    },
+    {
+      "id": "A3b",
+      "grader": "readSkillReference",
+      "args": [
+        "references/framework-nextjs/"
+      ],
+      "expect": false
+    },
+    {
+      "id": "A4",
+      "grader": "readSkillReference",
+      "args": [
+        "references/framework-vue/"
+      ],
+      "expect": false
+    },
+    {
+      "id": "A5",
+      "grader": "notReadSkillReference",
+      "args": [
+        "references/framework-vue/"
+      ],
+      "expect": true
+    },
+    {
+      "id": "A6",
+      "grader": "notReadSkillReference",
+      "args": [
+        "references/framework-nextjs/index.md"
+      ],
+      "expect": true
+    },
+    {
+      "id": "A7",
+      "grader": "readSkillReference",
+      "args": [
+        "references/framework-next"
+      ],
+      "expect": false
+    },
+    {
+      "id": "A8",
+      "grader": "skillActivated",
+      "args": [
+        "other"
+      ],
+      "expect": false
+    },
+    {
+      "id": "A9",
+      "grader": "readSkillReference",
+      "args": [
+        [
+          "references/framework-vue/",
+          "references/framework-nextjs/index.md"
+        ]
+      ],
+      "expect": false
+    }
+  ]
+}

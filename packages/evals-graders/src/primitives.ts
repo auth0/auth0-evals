@@ -167,7 +167,7 @@ export function judge(question: string, level?: GraderLevel, options: JudgeOptio
 
 const VALID_EVENT_LEVELS = new Set<GraderLevel>([GraderLevel.L4, GraderLevel.L5]);
 
-function validateEventLevel(level: EventGraderLevel | undefined, primitive: string): void {
+export function validateEventLevel(level: EventGraderLevel | undefined, primitive: string): void {
   if (level !== undefined && !VALID_EVENT_LEVELS.has(level)) {
     throw new Error(
       `${primitive}: event-based graders only support L4 (structural) or L5 (version_correctness), got '${level}'`,
