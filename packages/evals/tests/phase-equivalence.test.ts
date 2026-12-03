@@ -11,7 +11,7 @@ import { TEST_CONFIG } from './setup-config.js';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { makeTmpDir } from './tmp.js';
 import type { AgentType, EvalConfig, JobResult, RunRecord } from '@a0/evals-core';
 
@@ -81,7 +81,7 @@ skills: ${SKILL}
 Add Auth0 login to the app.
 `;
 
-const GRADERS = `import { contains, notContains, ranCommand, judge, GraderLevel } from '${GRADERS_ABS_PATH}';
+const GRADERS = `import { contains, notContains, ranCommand, judge, GraderLevel } from ${JSON.stringify(pathToFileURL(GRADERS_ABS_PATH).href)};
 export function defineGraders() {
   return [
     contains('Auth0Provider', { level: GraderLevel.L1 }),
@@ -266,6 +266,14 @@ describe('--phase all vs --phase agent + --phase grade', () => {
       expect(all.requests.length).toBeGreaterThanOrEqual(3);
       if (all.result.status === 'error') throw new Error('unreachable');
       expect('graders' in all.result && all.result.graders.length).toBeGreaterThanOrEqual(4);
+
+      // Judge graders carry a request fingerprint, identical on both paths.
+      const judgeHashes = (r: JobResult) =>
+        'graders' in r ? r.graders.filter((g) => g.kind === 'judge').map((g) => g.judge_input_hash) : [];
+      // The eval's two judges plus the security judge every agent run gets.
+      expect(judgeHashes(all.result)).toHaveLength(3);
+      for (const h of judgeHashes(all.result)) expect(h).toMatch(/^[0-9a-f]{64}$/);
+      expect(judgeHashes(split.result)).toEqual(judgeHashes(all.result));
 
       // No field is excluded: the stub run is fully deterministic, and every time/random
       // value (session_id, wall_time, active_time, costs) comes from the stored RunRecord.

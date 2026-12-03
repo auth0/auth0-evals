@@ -52,6 +52,13 @@ export interface GraderResult {
   outputTokens?: number;
   /** Model used for this grader call (judge graders only). */
   judgeModel?: string;
+  /**
+   * sha256 of the judge request body (judge graders only; absent when the judge errored).
+   * A missing hash means the verdict must be re-run, never reused.
+   */
+  judgeInputHash?: string;
+  /** true when the verdict was reused from previous results because the judge input hash was unchanged; judge graders only. */
+  judgeReused?: boolean;
 }
 
 // ── Run record (input to scorer) ─────────────────────────────────────────────

@@ -182,3 +182,46 @@ export function validatePhaseOptions(
     process.exit(1);
   }
 }
+
+/** How `--phase grade` treats LLM judges: run all, reuse unchanged ones, or skip them. */
+export type JudgesMode = (typeof KNOWN_JUDGES_MODES)[number];
+
+/** Valid `--judges` values; the first is the default. */
+export const KNOWN_JUDGES_MODES = ['all', 'changed', 'none'] as const;
+
+/** Validates the `--judges` flag against KNOWN_JUDGES_MODES. Defaults to `all`. */
+export function validateJudges(judges: string | undefined): JudgesMode {
+  if (judges === undefined) return 'all';
+  if (!(KNOWN_JUDGES_MODES as readonly string[]).includes(judges)) {
+    logger.error(`Invalid --judges: ${judges}. Choose from: ${KNOWN_JUDGES_MODES.join(', ')}`);
+    process.exit(1);
+  }
+  return judges as JudgesMode;
+}
+
+/**
+ * Validates how `--judges` and `--previous-results` combine with the phase. Both only apply to
+ * `--phase grade`, so any explicit `--judges` (even `all`) is rejected elsewhere. `changed`
+ * needs at least one previous results file, and `all` / `none` have no use for one (rejecting
+ * it avoids silently ignoring a misconfigured regrade).
+ */
+export function validateJudgeOptions(
+  phase: Phase,
+  judges: JudgesMode,
+  previousResults: string[],
+  judgesGiven: boolean,
+): void {
+  if (phase !== 'grade' && (judgesGiven || previousResults.length > 0)) {
+    const flag = judgesGiven ? `--judges ${judges}` : '--previous-results';
+    logger.error(`${flag} is only supported with --phase grade.`);
+    process.exit(1);
+  }
+  if (judges === 'changed' && previousResults.length === 0) {
+    logger.error('--judges changed requires at least one --previous-results <file>.');
+    process.exit(1);
+  }
+  if (judges !== 'changed' && previousResults.length > 0) {
+    logger.error(`--previous-results can only be used with --judges changed (got --judges ${judges}).`);
+    process.exit(1);
+  }
+}

@@ -9,7 +9,8 @@
     "token-vault": "heldout",
     "dpop": "tuning",
     "rbac": "tuning",
-    "multi-tenant": "tuning"
+    "multi-tenant": "tuning",
+    "cli-workflows": "tuning"
   },
   "pairs": [
     ["mfa", "passkeys"],
