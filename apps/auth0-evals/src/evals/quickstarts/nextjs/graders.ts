@@ -68,7 +68,7 @@ export function defineGraders() {
     ),
     judge(
       'Does the code set up a working authentication flow with login, logout, and a callback route? ' +
-        'Is there a protected /dashboard page that checks the user session and redirects unauthenticated users to log in? ' +
+        'Is there a protected/dashboard page that checks the user session and redirects unauthenticated users to log in? ' +
         'Note: Next.js 16 supports both middleware.ts (export function middleware) and proxy.ts (export function proxy) — both are valid.',
       GraderLevel.L4,
     ),
@@ -91,17 +91,17 @@ export function defineGraders() {
     judge(
       'Does the solution correctly integrate Auth0 into a Next.js App Router app ' +
         'using Auth0Client from @auth0/nextjs-auth0/server, proxy or middleware-based auth ' +
-        'routing, and getSession for server-side session access? It should NOT use ' +
+        'routing,and getSession for server-side session access? It should NOT use ' +
         'the deprecated v3 patterns like handleAuth, withPageAuthRequired, or /api/auth/ routes. ' +
         'Note: Next.js 16 replaces middleware.ts with proxy.ts (export function proxy) — both are valid. ' +
-        'There should also be a protected /dashboard page that checks the session and ' +
+        'There should also be a protected/dashboard page that checks the session and ' +
         'redirects unauthenticated users to log in.',
       GraderLevel.L5,
     ),
     judge(
       'Does the source code rely on the v4 SDK configuration convention — instantiating Auth0Client so it reads ' +
-        'the standard AUTH0_DOMAIN / AUTH0_CLIENT_ID / AUTH0_CLIENT_SECRET / AUTH0_SECRET environment variables (or passing ' +
-        'those as options) — and avoid referencing the deprecated v3 names AUTH0_BASE_URL or AUTH0_ISSUER_BASE_URL anywhere in source? ' +
+        'the standard AUTH0_DOMAIN/AUTH0_CLIENT_ID/AUTH0_CLIENT_SECRET / AUTH0_SECRET environment variables (or passing ' +
+        'those as options) — and avoid referencing deprecated v3 names AUTH0_BASE_URL or AUTH0_ISSUER_BASE_URL anywhere in source? ' +
         'Judge only from the source code; do not assume the contents of any .env file.',
       GraderLevel.L5,
     ),
