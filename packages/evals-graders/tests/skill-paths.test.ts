@@ -13,11 +13,14 @@ const read = (path: string, causedError = false) => call('read_file', { path }, 
 const cmd = (command: string, causedError = false) => call('run_command', { command }, causedError);
 const flat = (calls: EventToolCall[]) => getSkillReads(calls).map((r) => [r.skill, ...r.rel].join('/'));
 
-interface Fixture {
-  toolCalls: EventToolCall[];
-}
-const loadFixture = (runner: string): Fixture =>
-  JSON.parse(readFileSync(new URL(`./fixtures/skill-traces/good/${runner}.json`, import.meta.url), 'utf8')) as Fixture;
+type FixtureCall = Pick<EventToolCall, 'name' | 'args' | 'causedError'>;
+/** Fixtures keep only `name`, `args` and `causedError`; `result` is never read by the helper. */
+const loadFixture = (runner: string): { toolCalls: EventToolCall[] } => {
+  const raw = JSON.parse(
+    readFileSync(new URL(`./fixtures/skill-traces/good/${runner}.json`, import.meta.url), 'utf8'),
+  ) as { toolCalls: FixtureCall[] };
+  return { toolCalls: raw.toolCalls.map((c) => ({ ...c, result: '' })) };
+};
 
 describe('normalise', () => {
   it('drops empty and dot segments, resolves .., splits on both slashes', () => {
@@ -172,6 +175,43 @@ describe('getSkillReads', () => {
       expect(flat([cmd('cat .claude/skills/auth0/references/format.md')])).toEqual(['auth0/references/format.md']);
     });
 
+    it('ignores harmless redirects such as 2>/dev/null and 2>&1', () => {
+      expect(flat([cmd('cat .claude/skills/auth0/SKILL.md 2>/dev/null')])).toEqual(['auth0/SKILL.md']);
+      expect(flat([cmd('cat .claude/skills/auth0/SKILL.md 2>&1 | head -5')])).toEqual(['auth0/SKILL.md']);
+      expect(flat([cmd('cat .claude/skills/auth0/SKILL.md &>/dev/null')])).toEqual(['auth0/SKILL.md']);
+      expect(getSkillReads([cmd('cat .claude/skills/auth0/SKILL.md 2>/dev/nullx')])).toEqual([]);
+      expect(getSkillReads([cmd('cat .claude/skills/auth0/SKILL.md 2>out.txt')])).toEqual([]);
+    });
+
+    it('matches write words only in command position', () => {
+      expect(flat([cmd('cat .claude/skills/auth0/references/cp.md')])).toEqual(['auth0/references/cp.md']);
+      expect(flat([cmd('cat .claude/skills/rm-tool/SKILL.md')])).toEqual(['rm-tool/SKILL.md']);
+      expect(flat([cmd('cat .claude/skills/auth0/mv/tee.md')])).toEqual(['auth0/mv/tee.md']);
+      expect(getSkillReads([cmd('cat .claude/skills/auth0/SKILL.md && rm x')])).toEqual([]);
+      expect(getSkillReads([cmd('cat .claude/skills/auth0/SKILL.md; (cp a b)')])).toEqual([]);
+      expect(getSkillReads([cmd('bash -lc "cat a; rm .codex/skills/auth0/SKILL.md"')])).toEqual([]);
+    });
+
+    it('does not split on shell syntax inside quoted arguments', () => {
+      expect(flat([cmd("rg -n 'a|b' .claude/skills/auth0/SKILL.md")])).toEqual(['auth0/SKILL.md']);
+      expect(flat([cmd(`rg -n "x;y&z" .claude/skills/auth0/SKILL.md`)])).toEqual(['auth0/SKILL.md']);
+      expect(flat([cmd(`bash -lc "rg -n 'a|b' .codex/skills/auth0/references/x.md"`)])).toEqual([
+        'auth0/references/x.md',
+      ]);
+    });
+
+    it('does not credit the search pattern of grep and rg as a file', () => {
+      expect(getSkillReads([cmd('grep skills/auth0/fake.md src/a.ts')])).toEqual([]);
+      expect(getSkillReads([cmd("rg 'skills/auth0/fake.md' src/a.ts")])).toEqual([]);
+      expect(getSkillReads([cmd('rg -e skills/auth0/fake.md src/a.ts')])).toEqual([]);
+      expect(flat([cmd('grep -n -e foo .claude/skills/auth0/SKILL.md')])).toEqual(['auth0/SKILL.md']);
+      expect(flat([cmd('rg -A 3 foo .claude/skills/auth0/SKILL.md')])).toEqual(['auth0/SKILL.md']);
+      expect(flat([cmd('grep foo .claude/skills/auth0/a.md .claude/skills/auth0/b.md')])).toEqual([
+        'auth0/a.md',
+        'auth0/b.md',
+      ]);
+    });
+
     it('allows sed with other options, including a later command that uses -i', () => {
       expect(flat([cmd("sed -n -e '1,5p' .claude/skills/auth0/SKILL.md")])).toEqual(['auth0/SKILL.md']);
       expect(flat([cmd("sed -s -n '1,5p' .claude/skills/auth0/SKILL.md | rg -i x")])).toEqual(['auth0/SKILL.md']);
@@ -279,22 +319,17 @@ describe('getSkillReads', () => {
 describe('good fixtures (recorded runs)', () => {
   it('claude-code: activates via skill event; reference reads are found', () => {
     const calls = loadFixture('claude-code').toolCalls;
-    const reads = flat(calls);
     // Claude activates through a `skill` event, not a SKILL.md read.
     expect(calls.some((c) => c.name === 'skill' && c.args['name'] === 'auth0')).toBe(true);
-    expect(reads).toEqual(
-      expect.arrayContaining([
-        'auth0/references/feature-organizations/index.md',
-        'auth0/references/framework-nextjs/index.md',
-        'auth0/references/tooling-cli/index.md',
-        'auth0/references/feature-organizations/nextjs-auth0.md',
-      ]),
-    );
-    expect(reads.every((r) => r.startsWith('auth0/'))).toBe(true);
-    expect(reads.some((r) => r.startsWith('auth0/references/framework-vue/'))).toBe(false);
+    expect(flat(calls)).toEqual([
+      'auth0/references/feature-organizations/index.md',
+      'auth0/references/framework-nextjs/index.md',
+      'auth0/references/tooling-cli/index.md',
+      'auth0/references/feature-organizations/nextjs-auth0.md',
+    ]);
   });
 
-  it('gemini: dedupes the paged reads and ignores the errored read', () => {
+  it('gemini: dedupes the paged reads', () => {
     const calls = loadFixture('gemini').toolCalls;
     const paged = calls.filter(
       (c) => c.name === 'read_file' && String(c.args['path']).endsWith('framework-nextjs/index.md'),
@@ -304,28 +339,35 @@ describe('good fixtures (recorded runs)', () => {
     expect(flat(calls)).toEqual(['auth0/references/framework-nextjs/index.md']);
   });
 
-  it('codex: finds SKILL.md and the reference read only inside run_command chains', () => {
+  it('gemini: an errored skill read is not counted', () => {
+    const calls = loadFixture('gemini').toolCalls;
+    const errored = read('.gemini/skills/auth0/references/feature-organizations/index.md', true);
+    expect(flat([errored, ...calls])).toEqual(['auth0/references/framework-nextjs/index.md']);
+    expect(flat([...calls, errored])).toEqual(['auth0/references/framework-nextjs/index.md']);
+  });
+
+  it('codex: finds SKILL.md and the reference reads', () => {
     const calls = loadFixture('codex').toolCalls;
     expect(calls.some((c) => c.name === 'skill')).toBe(false);
-    const reads = flat(calls);
-    expect(reads).toEqual(
-      expect.arrayContaining([
-        'auth0/SKILL.md',
-        'auth0/references/tooling-cli/index.md',
-        'auth0/references/framework-react/index.md',
-      ]),
-    );
-    expect(reads).toHaveLength(3);
+    expect(flat(calls)).toEqual([
+      'auth0/SKILL.md',
+      'auth0/references/tooling-cli/index.md',
+      'auth0/references/framework-react/index.md',
+    ]);
     // framework-react is never a read_file event in this trace.
     const viaReadFile = calls.filter((c) => c.name === 'read_file').map((c) => String(c.args['path']));
     expect(viaReadFile.some((p) => p.includes('framework-react'))).toBe(false);
   });
 
-  it('every good fixture yields reads for skill auth0 only', () => {
-    for (const runner of ['claude-code', 'gemini', 'codex']) {
-      const reads = getSkillReads(loadFixture(runner).toolCalls);
-      expect(reads.length, runner).toBeGreaterThan(0);
-      expect(new Set(reads.map((r) => r.skill)), runner).toEqual(new Set(['auth0']));
-    }
+  it('codex: the rg read of framework-react is found without the later sed reads', () => {
+    const calls = loadFixture('codex').toolCalls.filter(
+      (c) => c.name === 'run_command' && String(c.args['command']).includes('rg -n'),
+    );
+    expect(flat(calls)).toEqual(['auth0/references/tooling-cli/index.md', 'auth0/references/framework-react/index.md']);
+    const rgOnly = calls.map((c) => ({
+      ...c,
+      args: { command: String(c.args['command']).replace(/sed -n '1,160p' \S+;/, '') },
+    }));
+    expect(flat(rgOnly)).toEqual(['auth0/references/framework-react/index.md']);
   });
 });

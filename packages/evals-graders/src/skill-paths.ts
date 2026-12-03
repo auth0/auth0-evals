@@ -46,6 +46,36 @@ const isSpace = (c: string): boolean => /\s/.test(c);
 const SEPARATORS = ';&|';
 const WRITE_WORDS = new Set(['tee', 'mv', 'cp', 'rm']);
 
+/** True when `i` starts a command: at the start, or after `;`, `&`, `|`, `(`, a newline or an opening quote. */
+function isCommandPosition(cmd: string, i: number): boolean {
+  let k = i - 1;
+  while (k >= 0 && (cmd.charAt(k) === ' ' || cmd.charAt(k) === '\t')) k--;
+  if (k < 0) return true;
+  return ';&|(\n\'"'.includes(cmd.charAt(k));
+}
+
+/** True when the word ending at `j` is a whole token (`cp.md` and `rm-tool` are not the commands `cp` / `rm`). */
+function isWordEnd(cmd: string, j: number): boolean {
+  return j >= cmd.length || isSpace(cmd.charAt(j)) || ';&|)\'"'.includes(cmd.charAt(j));
+}
+
+/**
+ * When the `>` at `i` is a harmless redirect (`2>&1`, `>&2`, `>/dev/null`,
+ * `2>/dev/null`, `&>/dev/null`) return the index after it, else -1.
+ */
+function benignRedirectEnd(cmd: string, i: number): number {
+  let j = i + 1;
+  if (cmd.charAt(j) === '>') j++;
+  if (cmd.charAt(j) === '&') {
+    const d = cmd.charAt(j + 1);
+    if (d === '-' || (d >= '0' && d <= '9')) return j + 2;
+    return -1;
+  }
+  while (cmd.charAt(j) === ' ') j++;
+  if (cmd.startsWith('/dev/null', j) && isWordEnd(cmd, j + 9)) return j + 9;
+  return -1;
+}
+
 /**
  * True when a shell command contains anything that could write: a redirect,
  * here-doc, `tee`, `mv`, `cp`, `rm`, `sed -i`, `$(...)` or a backtick. This is a
@@ -57,6 +87,11 @@ function hasWriteOp(cmd: string): boolean {
   while (i < n) {
     const c = cmd.charAt(i);
     if (c === '>') {
+      const benign = benignRedirectEnd(cmd, i);
+      if (benign > 0) {
+        i = benign;
+        continue;
+      }
       if (i === 0 || cmd.charAt(i - 1) !== '<') return true;
     } else if (c === '`') {
       return true;
@@ -69,8 +104,10 @@ function hasWriteOp(cmd: string): boolean {
       let j = i + 1;
       while (j < n && isWordChar(cmd.charAt(j))) j++;
       const word = cmd.slice(i, j);
-      if (WRITE_WORDS.has(word)) return true;
-      if (word === 'sed' && sedInPlaceFollows(cmd, j)) return true;
+      if (isCommandPosition(cmd, i)) {
+        if (WRITE_WORDS.has(word) && isWordEnd(cmd, j)) return true;
+        if (word === 'sed' && isWordEnd(cmd, j) && sedInPlaceFollows(cmd, j)) return true;
+      }
       i = j;
       continue;
     }
@@ -121,6 +158,52 @@ const READ_COMMANDS = new Set([
   'bat',
   'tac',
 ]);
+const GREP_FAMILY = new Set(['rg', 'grep', 'egrep', 'fgrep']);
+/** grep/rg flags that take a separate value; the value is not a file operand. */
+const GREP_VALUE_FLAGS = new Set([
+  '-A',
+  '-B',
+  '-C',
+  '-m',
+  '-g',
+  '-t',
+  '-T',
+  '-d',
+  '-D',
+  '--glob',
+  '--type',
+  '--max-count',
+]);
+/** Flags that supply the search pattern, so no positional operand is the pattern. */
+const GREP_PATTERN_FLAGS = new Set(['-e', '-f', '--regexp', '--file']);
+
+/** Skips the search pattern of grep/rg, which is never a file operand. */
+class GrepPatternSkipper {
+  private patternGiven = false;
+  private expectValue = false;
+
+  consumes(t: string): boolean {
+    if (this.expectValue) {
+      this.expectValue = false;
+      return true;
+    }
+    if (GREP_PATTERN_FLAGS.has(t)) {
+      this.patternGiven = true;
+      this.expectValue = true;
+      return true;
+    }
+    if (GREP_VALUE_FLAGS.has(t)) {
+      this.expectValue = true;
+      return true;
+    }
+    if (t.startsWith('-')) return false;
+    if (!this.patternGiven) {
+      this.patternGiven = true;
+      return true;
+    }
+    return false;
+  }
+}
 const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash']);
 const PLACEHOLDER = '\u0001';
 const UNQUOTED_OPERAND_STOP = /[;&|<>$`'"\n]/;
@@ -137,7 +220,65 @@ function isQuotedOperand(inner: string): boolean {
   return inner.slice(0, end).includes('skills/');
 }
 
-/** Replace quoted path operands with placeholders and every other quote with a space. */
+const OPAQUE = '\u0002';
+
+/** True when the text before a quote ends in `<shell> -c`-style flags, so the quoted span is a command to scan. */
+function endsWithShellFlag(before: string): boolean {
+  const tokens = before.split(/\s+/).filter((t) => t !== '');
+  const flag = tokens[tokens.length - 1];
+  const shell = tokens[tokens.length - 2];
+  return (
+    flag !== undefined &&
+    shell !== undefined &&
+    /^-[a-zA-Z]*c[a-zA-Z]*$/.test(flag) &&
+    SHELLS.has(shell.slice(shell.lastIndexOf('/') + 1))
+  );
+}
+
+/**
+ * Read one shell word starting at `start`, concatenating adjacent quoted and
+ * bare spans (`"a '"'b'"' c"` is the single word `a 'b' c`). Returns the
+ * unquoted value and the index just past the word.
+ */
+function shellWord(cmd: string, start: number): [string, number] {
+  const n = cmd.length;
+  const out: string[] = [];
+  let i = start;
+  while (i < n) {
+    const c = cmd.charAt(i);
+    if (c === "'") {
+      const end = cmd.indexOf("'", i + 1);
+      if (end < 0) {
+        out.push(cmd.slice(i + 1));
+        return [out.join(''), n];
+      }
+      out.push(cmd.slice(i + 1, end));
+      i = end + 1;
+    } else if (c === '"') {
+      i++;
+      while (i < n && cmd.charAt(i) !== '"') {
+        if (cmd.charAt(i) === '\\' && i + 1 < n && '"\\$`'.includes(cmd.charAt(i + 1))) i++;
+        out.push(cmd.charAt(i));
+        i++;
+      }
+      i++;
+    } else if (isSpace(c)) {
+      break;
+    } else {
+      if (c === '\\' && i + 1 < n) i++;
+      out.push(cmd.charAt(i));
+      i++;
+    }
+  }
+  return [out.join(''), Math.min(i, n)];
+}
+
+/**
+ * Quoted path operands become placeholders; the text of any other quoted span
+ * (a regex such as `'a|b'`, a sed script) is blanked to an opaque operand so
+ * its `|`, `;` or `&` cannot split the command; the body of a `bash -lc "..."`
+ * wrapper is kept and scanned.
+ */
 function stripQuotes(cmd: string, operands: string[]): string {
   const parts: string[] = [];
   const n = cmd.length;
@@ -146,16 +287,26 @@ function stripQuotes(cmd: string, operands: string[]): string {
   while (i < n) {
     const c = cmd.charAt(i);
     if (c === "'" || c === '"') {
+      if (endsWithShellFlag(cmd.slice(Math.max(0, i - 200), i)) && cmd.indexOf(c, i + 1) > 0) {
+        // `bash -lc "..."`: unquote the whole shell word (adjacent quoted spans concatenate) and scan it as a command.
+        const [word, wordEnd] = shellWord(cmd, i);
+        parts.push(cmd.slice(last, i), ' ', stripQuotes(word, operands), ' ');
+        i = wordEnd;
+        last = i;
+        continue;
+      }
       const end = cmd.indexOf(c, i + 1);
       if (end > 0) {
         const inner = cmd.slice(i + 1, end);
         if (isQuotedOperand(inner)) {
           parts.push(cmd.slice(last, i), ` ${PLACEHOLDER}${operands.length}${PLACEHOLDER} `);
           operands.push(inner);
-          i = end + 1;
-          last = i;
-          continue;
+        } else {
+          parts.push(cmd.slice(last, i), ` ${OPAQUE} `);
         }
+        i = end + 1;
+        last = i;
+        continue;
       }
       parts.push(cmd.slice(last, i), ' ');
       last = i + 1;
@@ -188,7 +339,10 @@ function pathsFromCommand(cmd: unknown): string[] {
     }
     const head = tokens[at];
     if (head === undefined || !READ_COMMANDS.has(head.slice(head.lastIndexOf('/') + 1))) continue;
+    const name = head.slice(head.lastIndexOf('/') + 1);
+    const skip = GREP_FAMILY.has(name) ? new GrepPatternSkipper() : undefined;
     for (const t of tokens.slice(at + 1)) {
+      if (skip?.consumes(t)) continue;
       const isOperand = t.length > 2 && t.startsWith(PLACEHOLDER) && t.endsWith(PLACEHOLDER);
       const operand = isOperand ? operands[Number(t.slice(1, -1))] : t;
       if (operand !== undefined && !operand.startsWith('-') && operand.includes('skills/')) out.push(operand);
