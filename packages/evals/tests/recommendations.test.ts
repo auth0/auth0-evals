@@ -940,4 +940,43 @@ describe('generateRunRecommendations', () => {
     // A failed analysis still comes back as an object carrying its reason, never null.
     await expect(call([])).resolves.not.toBeNull();
   });
+
+  const callWithSplit = (split: 'tuning' | 'heldout') =>
+    generateRunRecommendations(
+      { id: 'react_passkeys', skills: ['auth0'], userPrompt: 'Do it', split } as unknown as EvalDefinition,
+      'test-model',
+      ['skills'],
+      '/nonexistent-workspace',
+      {} as ScoredResult,
+      {} as RunRecord,
+      'test-key',
+    );
+
+  it('returns null without calling the LLM or resolving skills for a held-out eval', async () => {
+    setFrameworkConfig({ ...TEST_CONFIG, recommendations: { enabled: true } });
+    const fetchMock = vi.fn();
+    globalThis.fetch = fetchMock;
+
+    // Held-out results must not carry advice on how to fix the skill: that would feed
+    // held-out failures back into tuning.
+    await expect(callWithSplit('heldout')).resolves.toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('still analyses a tuning eval', async () => {
+    setFrameworkConfig({ ...TEST_CONFIG, recommendations: { enabled: true } });
+    globalThis.fetch = vi.fn().mockRejectedValue(new Error('network down'));
+
+    await expect(
+      generateRunRecommendations(
+        { id: 'react_mfa', skills: ['auth0'], userPrompt: 'Do it', split: 'tuning' } as unknown as EvalDefinition,
+        'test-model',
+        [],
+        '/nonexistent-workspace',
+        {} as ScoredResult,
+        {} as RunRecord,
+        'test-key',
+      ),
+    ).resolves.not.toBeNull();
+  });
 });

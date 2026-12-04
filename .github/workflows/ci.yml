@@ -62,3 +62,31 @@ jobs:
 
       - name: Run lint
         run: npm run lint
+
+  # Flags a PR that changes a held-out eval, so its reviewer checks the change is not
+  # tuning against it. Warns only; never fails the build.
+  heldout-check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the diff needs the base branch
+
+      - name: Setup Node.js and npm
+        uses: ./.github/actions/setup-npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Warn on changes to held-out evals
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: git diff --name-only "origin/${BASE_REF}...HEAD" | node scripts/check-heldout-changes.mjs
