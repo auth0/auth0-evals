@@ -79,7 +79,7 @@ export function buildJudgeRequest(
   // Prepend grounding context (if any) before the question. The judge sees it;
   // the leaderboard UI renders only the grader name, so it stays hidden there.
   const promptQuestion = context ? `Context: ${context}\n\n${question}` : question;
-  const judgeMaxCodeChars = opts.maxCodeChars ?? 32_768;
+  const judgeMaxCodeChars = opts.maxCodeChars ?? 65_536;
   const judgeMaxTokens = opts.maxTokens ?? JUDGE_DEFAULT_MAX_TOKENS;
 
   if (!model) {

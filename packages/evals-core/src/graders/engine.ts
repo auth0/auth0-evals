@@ -190,7 +190,7 @@ export async function runGraders(
   }
   const config = getFrameworkConfig();
   const resolvedJudgeModel = judgeModel ?? config.judge.model ?? '';
-  const judgeMaxCodeChars = config.judge.maxCodeChars ?? 32_768;
+  const judgeMaxCodeChars = config.judge.maxCodeChars ?? 65_536;
   const judgeMaxTokens = config.judge.maxTokens ?? JUDGE_DEFAULT_MAX_TOKENS;
   const judgeBaseUrl = config.proxy.baseUrl;
   const leveled = activeGraders(graderDefs, allowedLevels);

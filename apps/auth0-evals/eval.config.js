@@ -85,7 +85,7 @@ export default {
     // counts thinking against max_tokens; the judge disables thinking, but this
     // also covers proxies that ignore that flag.
     maxTokens: 4096,
-    maxCodeChars: 32_768,
+    maxCodeChars: 65_536,
   },
 
   scoring: {
