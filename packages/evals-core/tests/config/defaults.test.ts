@@ -17,7 +17,7 @@ describe('DEFAULT_FRAMEWORK_CONFIG', () => {
   it('has generic judge defaults', () => {
     expect(DEFAULT_FRAMEWORK_CONFIG.judge.model).toBe('');
     expect(DEFAULT_FRAMEWORK_CONFIG.judge.maxTokens).toBe(4096);
-    expect(DEFAULT_FRAMEWORK_CONFIG.judge.maxCodeChars).toBe(32_768);
+    expect(DEFAULT_FRAMEWORK_CONFIG.judge.maxCodeChars).toBe(65_536);
   });
 
   it('has empty models.default', () => {
