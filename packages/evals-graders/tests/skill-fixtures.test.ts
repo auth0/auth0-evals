@@ -7,8 +7,9 @@ import type { EventToolCall, GraderDef } from '../src/types.js';
  * Runs every recorded good and broken skill trace through the real primitives.
  *
  * Expectations come from fixtures-kit/mutate.mjs (BASE + MUTANTS flips), restated
- * below and cross-checked against the assertions embedded in each fixture, so a
- * fixture edited to match a wrong grader would fail here.
+ * below. Broken fixtures also embed their assertions and are cross-checked against
+ * them, so a fixture edited to match a wrong grader would fail here. Good fixtures
+ * hold only the recorded tool calls; their runner comes from the file name.
  */
 
 interface Assertion {
@@ -20,7 +21,7 @@ interface Assertion {
 interface Fixture {
   meta: { runner: string; mutant?: string };
   toolCalls: EventToolCall[];
-  assertions: Assertion[];
+  assertions?: Assertion[];
 }
 
 const DIR = new URL('./fixtures/skill-traces/', import.meta.url);
@@ -28,7 +29,10 @@ const load = (kind: string): [string, Fixture][] =>
   readdirSync(new URL(`${kind}/`, DIR))
     .filter((f) => f.endsWith('.json'))
     .sort()
-    .map((f) => [f, JSON.parse(readFileSync(new URL(`${kind}/${f}`, DIR), 'utf8')) as Fixture]);
+    .map((f) => {
+      const raw = JSON.parse(readFileSync(new URL(`${kind}/${f}`, DIR), 'utf8')) as Partial<Fixture>;
+      return [f, { ...raw, meta: raw.meta ?? { runner: f.replace(/\.json$/, '') } } as Fixture];
+    });
 
 /** Adapter: `(toolCalls, ...args)` style call mapped to the real grader def's predicate. */
 const GRADERS: Record<string, (...args: never[]) => GraderDef> = {
@@ -109,9 +113,11 @@ describe.each(['good', 'broken'])('%s fixtures through the real primitives', (ki
     describe(file, () => {
       const mutant = kind === 'broken' ? fx.meta.mutant : undefined;
 
-      it('embedded assertions match the mutate.mjs expectations', () => {
-        expect(fx.assertions).toEqual(expected(fx.meta.runner, mutant));
-      });
+      if (fx.assertions) {
+        it('embedded assertions match the mutate.mjs expectations', () => {
+          expect(fx.assertions).toEqual(expected(fx.meta.runner, mutant));
+        });
+      }
 
       for (const a of expected(fx.meta.runner, mutant)) {
         it(`${a.id} ${a.grader}(${JSON.stringify(a.args)}) => ${a.expect}`, () => {
