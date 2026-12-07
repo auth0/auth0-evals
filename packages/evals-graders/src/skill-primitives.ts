@@ -39,6 +39,31 @@ function refMatches(read: SkillPath, ref: unknown): boolean {
   return want.length > 0 && want.every((seg, i) => read.rel[i] === seg);
 }
 
+/** Throws when a skill folder name can never match a parsed read. */
+function validateSkill(skill: unknown, fn: string): string {
+  if (typeof skill !== 'string' || skill === '' || skill.includes('/') || skill.includes('\\')) {
+    throw new Error(`${fn}: skill must be a non-empty folder name without '/' or '\\', got ${JSON.stringify(skill)}`);
+  }
+  return skill;
+}
+
+/** Throws when a ref can never match a read, so the grader would silently always fail (or always pass when inverted). */
+function validateRefs(ref: unknown, skill: string, fn: string): string[] {
+  const refs = Array.isArray(ref) ? (ref as unknown[]) : [ref];
+  if (refs.length === 0) throw new Error(`${fn}: ref must not be an empty array`);
+  for (const r of refs) {
+    const segs = typeof r === 'string' ? normalise(r) : [];
+    if (segs.length === 0)
+      throw new Error(`${fn}: ref must be a non-empty path relative to the skill folder, got ${JSON.stringify(r)}`);
+    if (segs[0] === 'skills' || segs[0] === skill) {
+      throw new Error(
+        `${fn}: ref ${JSON.stringify(r)} must be relative to the skill folder, without a leading '${segs[0]}/'`,
+      );
+    }
+  }
+  return refs as string[];
+}
+
 function hasReadAny(toolCalls: readonly EventToolCall[], refs: string[], skill: string): boolean {
   const reads = getSkillReads(toolCalls).filter((r) => r.skill === skill);
   return refs.some((ref) => reads.some((r) => refMatches(r, ref)));
@@ -55,6 +80,7 @@ export function skillActivated(
   level: EventGraderLevel = GraderLevel.L4,
 ): GraderDef {
   validateEventLevel(level, 'skillActivated');
+  validateSkill(skill, 'skillActivated');
   return {
     kind: 'event',
     name: description ?? `activated skill '${skill}'`,
@@ -70,6 +96,7 @@ export function skillNotActivated(
   level: EventGraderLevel = GraderLevel.L4,
 ): GraderDef {
   validateEventLevel(level, 'skillNotActivated');
+  validateSkill(skill, 'skillNotActivated');
   return {
     kind: 'event',
     name: description ?? `did not activate skill '${skill}'`,
@@ -93,8 +120,8 @@ export function readSkillReference(
   options: SkillReferenceOptions = {},
 ): GraderDef {
   validateEventLevel(level, 'readSkillReference');
-  const refs = Array.isArray(ref) ? ref : [ref];
-  const skill = options.skill ?? DEFAULT_SKILL;
+  const skill = validateSkill(options.skill ?? DEFAULT_SKILL, 'readSkillReference');
+  const refs = validateRefs(ref, skill, 'readSkillReference');
   return {
     kind: 'event',
     name: description ?? `read skill reference ${label(refs)}`,
@@ -111,8 +138,8 @@ export function notReadSkillReference(
   options: SkillReferenceOptions = {},
 ): GraderDef {
   validateEventLevel(level, 'notReadSkillReference');
-  const refs = Array.isArray(ref) ? ref : [ref];
-  const skill = options.skill ?? DEFAULT_SKILL;
+  const skill = validateSkill(options.skill ?? DEFAULT_SKILL, 'notReadSkillReference');
+  const refs = validateRefs(ref, skill, 'notReadSkillReference');
   return {
     kind: 'event',
     name: description ?? `did not read skill reference ${label(refs)}`,

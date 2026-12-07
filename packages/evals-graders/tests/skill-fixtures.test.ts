@@ -113,6 +113,12 @@ describe.each(['good', 'broken'])('%s fixtures through the real primitives', (ki
     describe(file, () => {
       const mutant = kind === 'broken' ? fx.meta.mutant : undefined;
 
+      it('metadata matches the file name', () => {
+        const [runner, mut] = file.replace(/\.json$/, '').split('.');
+        expect(fx.meta.runner).toBe(runner);
+        expect(fx.meta.mutant).toBe(kind === 'broken' ? mut : undefined);
+      });
+
       if (fx.assertions) {
         it('embedded assertions match the mutate.mjs expectations', () => {
           expect(fx.assertions).toEqual(expected(fx.meta.runner, mutant));

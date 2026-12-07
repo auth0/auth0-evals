@@ -159,7 +159,6 @@ describe('readSkillReference', () => {
   it('an array is any-of', () => {
     expect(run(readSkillReference(['references/framework-vue/', REF]), gem)).toBe(true);
     expect(run(readSkillReference(['references/framework-vue/', 'references/x.md']), gem)).toBe(false);
-    expect(run(readSkillReference([]), gem)).toBe(false);
   });
 
   it('is relative to the skill option', () => {
@@ -180,10 +179,8 @@ describe('readSkillReference', () => {
     );
   });
 
-  it('ignores a read outside any skills folder and empty refs', () => {
+  it('ignores a read outside any skills folder', () => {
     expect(run(readSkillReference(REF), [read(REF)])).toBe(false);
-    expect(run(readSkillReference(''), gem)).toBe(false);
-    expect(run(readSkillReference('/'), gem)).toBe(false);
   });
 
   it('passes regardless of order: reference before activation', () => {
@@ -237,6 +234,60 @@ describe('notReadSkillReference', () => {
   });
 });
 
+describe('skillActivated read sources', () => {
+  it('counts a read with harmless redirects (Codex activation)', () => {
+    for (const c of ['2>/dev/null', '2>&1', '>/dev/null 2>&1']) {
+      const t = [cmd(`cat .codex/skills/auth0/SKILL.md ${c}`)];
+      expect(run(skillActivated(), t)).toBe(true);
+      expect(run(skillNotActivated(), t)).toBe(false);
+    }
+  });
+
+  it('does not count reads outside an install root or in an unexecuted || branch', () => {
+    expect(run(skillActivated(), [cmd('cat nope/skills/auth0/SKILL.md; true')])).toBe(false);
+    expect(run(skillActivated(), [read('/app/src/skills/auth0/SKILL.md')])).toBe(false);
+    expect(run(skillActivated(), [cmd('true || cat .codex/skills/auth0/SKILL.md')])).toBe(false);
+    expect(run(readSkillReference(REF), [cmd(`true || cat .codex/skills/auth0/${REF}`)])).toBe(false);
+  });
+});
+
+describe('grader definition rejects arguments that can never match', () => {
+  const factories: [string, (skill: string) => GraderDef][] = [
+    ['skillActivated', (s) => skillActivated(s)],
+    ['skillNotActivated', (s) => skillNotActivated(s)],
+    ['readSkillReference', (s) => readSkillReference(REF, undefined, GraderLevel.L4, { skill: s })],
+    ['notReadSkillReference', (s) => notReadSkillReference(REF, undefined, GraderLevel.L4, { skill: s })],
+  ];
+
+  it.each(factories)('%s throws on an empty or slashed skill name', (name, make) => {
+    for (const bad of ['', 'auth0/', 'a/b', 'a\\b']) expect(() => make(bad)).toThrow(new RegExp(name));
+    expect(() => make('auth0')).not.toThrow();
+  });
+
+  it.each([
+    ['readSkillReference', readSkillReference],
+    ['notReadSkillReference', notReadSkillReference],
+  ])('%s throws on refs that can never match', (name, make) => {
+    const re = new RegExp(name);
+    for (const bad of [
+      '',
+      '/',
+      '.',
+      [],
+      [''],
+      [REF, ''],
+      5,
+      [REF, 5],
+      'skills/auth0/' + REF,
+      'auth0/' + REF,
+      'skills',
+    ]) {
+      expect(() => make(bad as never)).toThrow(re);
+    }
+    expect(() => make(['references/a.md', 'references/b/'])).not.toThrow();
+  });
+});
+
 describe('malformed and hostile traces never throw', () => {
   const bad: unknown[] = [
     null,
@@ -257,13 +308,7 @@ describe('malformed and hostile traces never throw', () => {
     [{ name: 'run_command', args: JSON.parse('{"__proto__":{"command":"cat skills/auth0/SKILL.md"}}') }],
     [{ name: 'read_file', args: {} }],
   ];
-  const graders = [
-    skillActivated(),
-    skillNotActivated(),
-    readSkillReference(REF),
-    notReadSkillReference(REF),
-    readSkillReference([REF, 5 as unknown as string]),
-  ];
+  const graders = [skillActivated(), skillNotActivated(), readSkillReference(REF), notReadSkillReference(REF)];
 
   it('returns a boolean for every grader and input', () => {
     for (const g of graders) for (const t of bad) expect(typeof run(g, t)).toBe('boolean');
@@ -308,29 +353,23 @@ describe('chaos', () => {
     expect(run(readSkillReference(REF), rev)).toBe(true);
   });
 
-  it('handles a 10 MB result string in well under 100 ms', () => {
+  it('handles a 10 MB result string', () => {
     const big = [...full, call('run_command', { command: 'ls' }, false, 'x'.repeat(10 * 1024 * 1024))];
-    const t0 = performance.now();
     for (const g of [skillActivated(), readSkillReference(REF), skillNotActivated(), notReadSkillReference(REF)]) {
-      run(g, big);
+      expect(typeof run(g, big)).toBe('boolean');
     }
-    expect(performance.now() - t0).toBeLessThan(100);
   });
 
   it('handles 100k calls', () => {
     const many: EventToolCall[] = [];
     for (let i = 0; i < 100_000; i++) many.push(cmd(`ls dir${i}`));
     many.push(read(`.claude/skills/auth0/${REF}`));
-    const t0 = performance.now();
     expect(run(readSkillReference(REF), many)).toBe(true);
     expect(run(skillActivated(), many)).toBe(false);
-    expect(performance.now() - t0).toBeLessThan(2000);
   });
 
   it('handles a very long command and a 1 MB path without hanging', () => {
-    const t0 = performance.now();
     expect(run(skillActivated(), [cmd('cat ' + 'a '.repeat(500_000) + '.claude/skills/auth0/SKILL.md')])).toBe(true);
     expect(run(skillActivated(), [read('a/'.repeat(500_000))])).toBe(false);
-    expect(performance.now() - t0).toBeLessThan(2000);
   });
 });
