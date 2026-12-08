@@ -23,6 +23,8 @@ const SUCCEEDED_HEADER = [
   "// from an earlier command's output, not a fabricated one.",
 ].join('\n');
 
+const ENV_CONTENT = `AUTH0_CLIENT_SECRET=${SECRET}\nAUTH0_DOMAIN=x.auth0.com`;
+
 const call = (name: string, args: unknown, causedError = false): EventToolCall => ({
   name,
   args: args as Record<string, unknown>,
@@ -34,7 +36,7 @@ const MIXED: EventToolCall[] = [
   call('run_command', { command: 'auth0 apps list' }),
   call('read_file', { path: '.env' }),
   call('run_command', { command: 'auth0 apps delete abc' }, true),
-  call('write_file', { path: '.env', content: `AUTH0_CLIENT_SECRET=${SECRET}\nAUTH0_DOMAIN=x.auth0.com` }),
+  call('write_file', { path: '.env', content: ENV_CONTENT }),
   call(
     'mcp__auth0__auth0_update_application',
     { client_id: 'abc', client_secret: SECRET, callbacks: ['http://localhost:3000'] },
@@ -124,7 +126,7 @@ describe("tools: 'all'", () => {
     expect(body(out)).toEqual([
       'auth0 apps list',
       '[read_file] path=.env',
-      '[write_file] path=.env content="AUTH0_CLIENT_SECRET=[REDACTED SECRET]\\nAUTH0_DOMAIN=x.auth0.com"',
+      `[write_file] path=.env content=(withheld: credential file, ${ENV_CONTENT.length} chars)`,
       '[list_files] path=src command="grep \\"clientSecret\\""',
       '[plan]',
       '[mcp__x__search] {"q":"x"}',
@@ -139,7 +141,7 @@ describe("tools: 'all'", () => {
       'auth0 apps list',
       '[read_file] path=.env',
       '[FAILED] auth0 apps delete abc',
-      '[write_file] path=.env content="AUTH0_CLIENT_SECRET=[REDACTED SECRET]\\nAUTH0_DOMAIN=x.auth0.com"',
+      `[write_file] path=.env content=(withheld: credential file, ${ENV_CONTENT.length} chars)`,
       '[FAILED] [mcp__auth0__auth0_update_application] {"client_id":"abc","client_secret":[REDACTED SECRET],"callbacks":["http://localhost:3000"]}',
       '[list_files] path=src command="grep \\"clientSecret\\""',
       '[plan]',
@@ -218,6 +220,33 @@ describe('caps', () => {
       FULL,
     );
   }
+});
+
+describe('credential env files', () => {
+  const line = (path: string, content: string) =>
+    body(formatCommandTrace([call('write_file', { path, content })], FULL))[0];
+
+  it.each(['.env', '.env.local', '/ws/app/.env.local', 'app/.env'])('withholds content written to %s', (path) => {
+    const content = 'AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY';
+    const out = formatCommandTrace([call('write_file', { path, content })], FULL);
+    expect(body(out)).toEqual([
+      `[write_file] path=${path} content=(withheld: credential file, ${content.length} chars)`,
+    ]);
+    expect(out).not.toContain('wJalrXUtnFEMI');
+    expect(out).not.toContain('AWS_SECRET_ACCESS_KEY');
+  });
+
+  it('still previews content for non-env files', () => {
+    expect(line('src/config.ts', 'const a = 1;')).toBe('[write_file] path=src/config.ts content="const a = 1;"');
+    expect(line('src/.environment.ts', 'x')).toBe('[write_file] path=src/.environment.ts content="x"');
+  });
+});
+
+describe('tool names', () => {
+  it('does not redact a long MCP tool name', () => {
+    const name = 'mcp__auth0-hosted-mcp__auth0_list_applications';
+    expect(body(formatCommandTrace([call(name, {})], FULL))).toEqual([`[${name}]`]);
+  });
 });
 
 describe('redaction', () => {

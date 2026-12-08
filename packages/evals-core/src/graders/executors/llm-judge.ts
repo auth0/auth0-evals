@@ -30,12 +30,14 @@ import { redactArgs, redactSecrets } from '../../utils/redact.js';
  * NOT excluded: judges assert on `Info.plist` (CFBundleURLTypes), `AndroidManifest.xml`, and
  * `app/build.gradle` (manifestPlaceholders).
  */
+const CREDENTIAL_ENV_PATTERN = /^\.env(\..*)?$/;
+
 const JUDGE_EXCLUDED_PATTERNS = [
   /^tsconfig(\.\w+)?\.json$/,
   /^angular\.json$/,
   /^tsconfig\.tsbuildinfo$/,
   /\.md$/i,
-  /^\.env(\..*)?$/,
+  CREDENTIAL_ENV_PATTERN,
   /\.(?:jar|png|jpe?g|gif|ico|webp|svg|ttf|otf|woff2?|keystore|jks)$/i,
   /\.(?:pbxproj|storyboard|xib|xcscheme|xcworkspacedata|lock)$/i,
   /^gradlew(\.bat)?$/,
@@ -45,6 +47,11 @@ const JUDGE_EXCLUDED_PATTERNS = [
 const JUDGE_EXCLUDED_DIRS = ['.gradle', 'app/build'];
 
 const TEXT_FILE_PATTERN = /\.txt$/i;
+
+/** True when the basename of `relPath` is `.env` or `.env.*`. */
+function isCredentialEnvFile(relPath: string): boolean {
+  return CREDENTIAL_ENV_PATTERN.test(relPath.split('/').pop()!);
+}
 
 export function isJudgeExcluded(relPath: string, opts: { includeTextFiles?: boolean } = {}): boolean {
   const basename = relPath.split('/').pop()!;
@@ -109,15 +116,23 @@ function isRecord(v: unknown): v is Record<string, unknown> {
  * as a record but may be a string, null or an array at runtime (Copilot passes raw arguments).
  */
 function renderToolCall(tc: EventToolCall): string {
-  const name = tc.name ? redactSecrets(tc.name) : 'unknown';
+  // Tool names are identifiers from the runner's tool registry, not credential values. Redacting
+  // them turns long MCP names (40+ chars, e.g. mcp__auth0-hosted-mcp__auth0_list_applications)
+  // into `[REDACTED SECRET]`.
+  const name = tc.name || 'unknown';
   const args: unknown = tc.args;
   const head = `[${name}]`;
 
   if (WRITE_TOOL_NAMES.has(tc.name)) {
     const rec = isRecord(args) ? args : {};
     const path = redactSecrets(String(rec.path ?? ''));
-    const content = redactSecrets(String(rec.content ?? ''));
+    const rawContent = String(rec.content ?? '');
     let line = `${head} path=${path}`;
+    // Redaction misses some secret formats, so credential env file content is never shown.
+    if (rawContent.length > 0 && isCredentialEnvFile(String(rec.path ?? ''))) {
+      return `${line} content=(withheld: credential file, ${rawContent.length} chars)`;
+    }
+    const content = redactSecrets(rawContent);
     if (content.length > 0) {
       line += ` content=${JSON.stringify(content.slice(0, WRITE_CONTENT_PREVIEW_CHARS))}`;
       if (content.length > WRITE_CONTENT_PREVIEW_CHARS) {
