@@ -39,6 +39,7 @@ import {
   LLM_API_KEY_ENV,
   SANDBOX_RECOMMENDATIONS_ENABLED_ENV,
   SANDBOX_SECURITY_JUDGE_ENABLED_ENV,
+  SANDBOX_SPLIT_ENV,
 } from './constants.js';
 import { score } from '../scorer.js';
 import { ClaudeCodeRunner } from '../runners/claude-code/runner.js';
@@ -46,6 +47,7 @@ import { CopilotCliRunner } from '../runners/copilot/runner.js';
 import { GeminiCliRunner } from '../runners/gemini-cli/runner.js';
 import { CodexRunner } from '../runners/codex/runner.js';
 import { SANDBOX_RESULTS_FILE } from './constants.js';
+import { withHostSplit } from '../sandbox/host-split.js';
 
 // ── Runner registration ──────────────────────────────────────────────────────
 
@@ -109,10 +111,12 @@ async function main(): Promise<void> {
     throw new Error('No evaluations found in evalsDir');
   }
 
-  const evalConfig = evaluations.find((e) => e.id === evalId);
-  if (!evalConfig) {
+  const imageEvalConfig = evaluations.find((e) => e.id === evalId);
+  if (!imageEvalConfig) {
     throw new Error(`Unknown eval ID: ${evalId}`);
   }
+  // The image's split file may predate a family swap; the host's label, when forwarded, wins.
+  const evalConfig = withHostSplit(imageEvalConfig, process.env[SANDBOX_SPLIT_ENV]);
 
   logger.info(`[sandbox] Running: ${evalId} / ${model} / ${mode} / tools=[${tools.join(',')}] / agent=${agentType}`);
 

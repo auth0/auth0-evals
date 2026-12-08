@@ -1,6 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import type { EvalConfig, SplitFile } from '@a0/evals-core';
-import { heldoutWarnings } from '../../../scripts/check-heldout-changes.mjs';
+import { heldoutWarnings, main } from '../../../scripts/check-heldout-changes.mjs';
 
 const splitFile: SplitFile = {
   families: { mfa: 'tuning', passkeys: 'heldout' },
@@ -52,5 +52,31 @@ describe('heldoutWarnings', () => {
     const warnings = heldoutWarnings(['apps/auth0-evals/eval-splits.json'], splitFile, evals, ROOT);
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain('eval-splits.json');
+  });
+
+  it('warns for a file of a deleted held-out eval, which discovery no longer finds', () => {
+    const warnings = heldoutWarnings(
+      ['apps/auth0-evals/src/evals/passkeys/removed-sdk/graders.ts'],
+      splitFile,
+      evals,
+      ROOT,
+    );
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('held-out family "passkeys"');
+  });
+
+  it('does not warn for a tuning family folder', () => {
+    expect(heldoutWarnings(['apps/auth0-evals/src/evals/mfa/removed-sdk/graders.ts'], splitFile, evals, ROOT)).toEqual(
+      [],
+    );
+  });
+});
+
+describe('main', () => {
+  it('warns and returns instead of failing when the split file cannot be loaded', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await expect(main('/nonexistent/app-root', [])).resolves.toBeUndefined();
+    expect(log.mock.calls.flat().join('\n')).toMatch(/::warning::Held-out check could not load eval-splits\.json/);
+    log.mockRestore();
   });
 });

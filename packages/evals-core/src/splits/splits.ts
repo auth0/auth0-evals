@@ -63,7 +63,7 @@ export function validateSplitFile(file: SplitFile, evals: EvalConfig[], filePath
   for (const cfg of evals) counts.set(cfg.category, (counts.get(cfg.category) ?? 0) + 1);
 
   for (const family of [...counts.keys()].sort()) {
-    if (!(family in file.families)) {
+    if (!Object.hasOwn(file.families, family)) {
       throw new EvalConfigError(
         `Eval family "${family}" has no split label. Add it to the split file; new families start as "tuning"`,
         filePath,
@@ -89,7 +89,7 @@ export function validateSplitFile(file: SplitFile, evals: EvalConfig[], filePath
   const paired = new Set<string>();
   for (const [a, b] of file.pairs) {
     for (const family of [a, b]) {
-      if (!(family in file.families)) {
+      if (!Object.hasOwn(file.families, family)) {
         throw new EvalConfigError(
           `Pair [${a}, ${b}] names family "${family}", which the split file does not list`,
           filePath,

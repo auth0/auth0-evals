@@ -65,6 +65,25 @@ describe('validateSplitFile', () => {
     expectConfigError(() => validateSplitFile(file, EVALS, FILE), 'rbac', 'start as "tuning"', FILE);
   });
 
+  it('rejects a family named like an Object property (constructor) when the file does not list it', () => {
+    const evals = [...EVALS, ...evalsOf('constructor', 1)];
+    expectConfigError(() => validateSplitFile(validFile(), evals, FILE), 'constructor', 'no split label');
+  });
+
+  it('accepts a family named constructor when the file lists it', () => {
+    const evals = [...EVALS, ...evalsOf('constructor', 1)];
+    const file = validFile();
+    file.families = { ...file.families, constructor: 'tuning' };
+    expect(() => validateSplitFile(file, evals, FILE)).not.toThrow();
+    expect(applySplits(evals, file).find((e) => e.category === 'constructor')?.split).toBe('tuning');
+  });
+
+  it('rejects a pair naming an inherited property such as toString', () => {
+    const file = validFile();
+    file.pairs = [...file.pairs, ['rbac', 'toString']];
+    expectConfigError(() => validateSplitFile(file, EVALS, FILE), 'toString');
+  });
+
   it('rejects a family that no eval has', () => {
     const file = validFile();
     file.families['step-up'] = 'tuning';

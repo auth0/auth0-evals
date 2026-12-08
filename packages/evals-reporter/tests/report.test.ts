@@ -423,6 +423,17 @@ describe('renderHtml — tuning vs held-out', () => {
     expect(html).toMatch(/passkeys_react<\/div>\s*<span class="split-badge split-badge--heldout">held-out<\/span>/);
   });
 
+  it('badges an eval as mixed when its results carry both splits, whatever the input order', () => {
+    const both = [
+      makeResult('passkeys_react', 'm', 'agent', { split: 'tuning' }),
+      makeResult('passkeys_react', 'm2', 'agent', { split: 'heldout' }),
+    ];
+    for (const rows of [both, [...both].reverse()]) {
+      const html = renderHtml(rows, '2026-11-27 00:00');
+      expect(html).toMatch(/passkeys_react<\/div>\s*<span class="split-badge split-badge--mixed">mixed<\/span>/);
+    }
+  });
+
   it('omits the section when no result has a split', () => {
     const html = renderHtml([makeResult()], '2026-11-27 00:00');
     expect(html).not.toContain('Tuning vs held-out');

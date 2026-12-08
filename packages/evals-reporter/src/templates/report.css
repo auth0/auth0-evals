@@ -700,4 +700,5 @@ a { color: var(--link); }
   letter-spacing: .04em;
 }
 .split-badge--tuning { background: #e7f1ff; color: #1d4f91; }
+.split-badge--mixed { background: #ececec; color: #444; }
 .split-badge--heldout { background: #fff1e0; color: #8a4b00; }

@@ -68,9 +68,14 @@ export function renderHtml(results: Record<string, unknown>[], generatedAt: stri
   // Tuning / held-out: only shown when results carry a split (a split file was configured).
   const hasSplits = results.some((r) => r.split === 'tuning' || r.split === 'heldout');
   const splitSummary = summariseBySplit(results);
+  // An eval whose results carry both labels (e.g. score files from before and after a
+  // family swap) is badged "mixed", so the badge never depends on input order.
   const evalSplits: Record<string, string> = {};
   for (const r of results) {
-    if (typeof r.split === 'string') evalSplits[r.eval_id as string] = r.split;
+    if (typeof r.split !== 'string') continue;
+    const id = r.eval_id as string;
+    const seen = evalSplits[id];
+    evalSplits[id] = seen === undefined || seen === r.split ? r.split : 'mixed';
   }
 
   const env = nunjucks.configure(resolveTemplatesDir(), {

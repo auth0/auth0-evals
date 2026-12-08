@@ -33,6 +33,10 @@ export function heldoutWarnings(changedPaths, splitFile, evals, frameworkRoot) {
   const heldoutDirs = evals
     .filter((e) => splitFile.families[e.category] === 'heldout')
     .map((e) => ({ eval: e, dir: `${join(frameworkRoot, e.path)}/` }));
+  // A deleted eval is no longer discovered, so also match each held-out family's folder.
+  const heldoutFamilyDirs = Object.entries(splitFile.families)
+    .filter(([, split]) => split === 'heldout')
+    .map(([family]) => ({ family, dir: `${frameworkRoot}/${EVALS_DIR}/${family}/` }));
 
   const warnings = [];
   const splitFilePath = `${frameworkRoot}/${SPLITS_FILE}`;
@@ -47,22 +51,38 @@ export function heldoutWarnings(changedPaths, splitFile, evals, frameworkRoot) {
         `${path} is in held-out eval ${match.eval.id} (family "${match.eval.category}"). ` +
           'Held-out evals must not be tuned against: check this change is not fitting a skill, prompt or grader to it.',
       );
+      continue;
+    }
+    const familyMatch = heldoutFamilyDirs.find(({ dir }) => path.startsWith(dir));
+    if (familyMatch) {
+      warnings.push(
+        `${path} is in held-out family "${familyMatch.family}" (an eval that was removed or moved). ` +
+          'Check that held-out evals are not being dropped or reshaped to fit a result.',
+      );
     }
   }
   return warnings;
 }
 
-async function main() {
-  const repoRoot = fileURLToPath(new URL('..', import.meta.url));
-  const appRoot = join(repoRoot, FRAMEWORK_ROOT);
+/**
+ * Prints the warnings for `changedPaths`. Never throws: a split file that cannot be loaded is
+ * reported as a warning too, so this advisory check never fails the build.
+ *
+ * @param {string} appRoot - Absolute path of the app root holding the split file and evals.
+ * @param {string[]} changedPaths - Repo-relative changed paths.
+ */
+export async function main(appRoot, changedPaths) {
   const { discoverEvals, loadSplitFile } = await import('@a0/evals-core');
 
-  const changedPaths = readFileSync(0, 'utf-8')
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean);
-  const splitFile = loadSplitFile(join(appRoot, SPLITS_FILE));
-  const evals = discoverEvals(EVALS_DIR, appRoot);
+  let splitFile;
+  let evals;
+  try {
+    splitFile = loadSplitFile(join(appRoot, SPLITS_FILE));
+    evals = discoverEvals(EVALS_DIR, appRoot);
+  } catch (e) {
+    console.log(`::warning::Held-out check could not load ${SPLITS_FILE}: ${e.message}`);
+    return;
+  }
 
   const warnings = heldoutWarnings(changedPaths, splitFile, evals, FRAMEWORK_ROOT);
   for (const warning of warnings) console.log(`::warning::${warning}`);
@@ -70,5 +90,10 @@ async function main() {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  await main();
+  const repoRoot = fileURLToPath(new URL('..', import.meta.url));
+  const changedPaths = readFileSync(0, 'utf-8')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+  await main(join(repoRoot, FRAMEWORK_ROOT), changedPaths);
 }

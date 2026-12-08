@@ -10,13 +10,14 @@ import { existsSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { logger } from '@a0/evals-core';
-import type { JobResult, AgentType, Mode } from '@a0/evals-core';
+import type { JobResult, AgentType, Mode, EvalSplit } from '@a0/evals-core';
 import {
   DOCKER_IMAGE_NAME,
   DOCKER_WORKSPACE_MOUNT,
   LLM_API_KEY_ENV,
   SANDBOX_RECOMMENDATIONS_ENABLED_ENV,
   SANDBOX_SECURITY_JUDGE_ENABLED_ENV,
+  SANDBOX_SPLIT_ENV,
   SANDBOX_RESULTS_FILE,
 } from '../cli/constants.js';
 
@@ -49,6 +50,11 @@ export interface DockerRunOptions {
   recommendationsEnabled?: boolean;
   /** The host's resolved `securityJudge.enabled`, forwarded like `recommendationsEnabled`. */
   securityJudgeEnabled?: boolean;
+  /**
+   * The eval's split label from the host's split file. Forwarded so it wins over the copy baked
+   * into the image, which may predate a family swap. Omitted when the host has no split file.
+   */
+  split?: EvalSplit;
 }
 
 // Serialises concurrent ensureDockerImage calls so only one build runs at a time.
@@ -145,6 +151,7 @@ export async function runJobInDocker(options: DockerRunOptions): Promise<JobResu
     passthroughEnv,
     recommendationsEnabled,
     securityJudgeEnabled,
+    split,
   } = options;
 
   await ensureDockerImage();
@@ -185,6 +192,9 @@ export async function runJobInDocker(options: DockerRunOptions): Promise<JobResu
   }
   if (securityJudgeEnabled !== undefined) {
     envFlags.push('-e', `${SANDBOX_SECURITY_JUDGE_ENABLED_ENV}=${String(securityJudgeEnabled)}`);
+  }
+  if (split !== undefined) {
+    envFlags.push('-e', `${SANDBOX_SPLIT_ENV}=${split}`);
   }
 
   // Forward app-declared passthrough env vars (e.g. MCP server credentials).

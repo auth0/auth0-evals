@@ -495,6 +495,7 @@ async function runAgentJob(
         passthroughEnv: getFrameworkConfig().sandbox.passthroughEnv,
         recommendationsEnabled: getFrameworkConfig().recommendations.enabled,
         securityJudgeEnabled: getFrameworkConfig().securityJudge.enabled,
+        split: evalDef.split,
       });
     }
 
