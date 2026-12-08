@@ -113,6 +113,10 @@ Graders define the acceptance criteria. Export a single `defineGraders()` functi
 | `noInventedCliInput(description?)` | No shell output holds the CLI's own "unknown command/flag" diagnostics (L2) |
 | `tenantState(description, level, predicate)` | Predicate over the tenant state a `fixture.ts` snapshotted before and after the run (`{ pre, post, seeded }`). Returns `true`, `false`, or a failure reason string. Requires a fixture with a `snapshot` hook; L4/L5 only. See [CLI_WORKFLOW_EVALS.md](./CLI_WORKFLOW_EVALS.md) |
 | `secretNotExposed(description?)` | The verifier credential and any `ctx.registerSecret` values do not appear in the trace, final reply, or workspace files (L3). See [CLI_WORKFLOW_EVALS.md](./CLI_WORKFLOW_EVALS.md) |
+| `skillActivated(skill?, description?, level?)` | Agent activated the skill (default `auth0`): a successful `skill` event named after it, or a successful read of `<install root>/skills/<skill>/SKILL.md` (Codex has no skill event). Level defaults to L4 (L4/L5 only) |
+| `skillNotActivated(skill?, description?, level?)` | Inverse of `skillActivated` |
+| `readSkillReference(ref, description?, level?, { skill? })` | Agent successfully read a file under the skill folder. `ref` is a string or any-of array relative to the skill folder (`references/framework-nextjs/index.md`); a trailing-slash folder ref matches every file under it. Matched by whole path segments, so `references/framework-next` matches nothing. Level defaults to L4 |
+| `notReadSkillReference(ref, description?, level?, { skill? })` | Inverse of `readSkillReference` |
 
 The `options` parameter accepts:
 
@@ -122,6 +126,8 @@ The `options` parameter accepts:
 | `source` | `'files' \| 'response' \| 'both'` | `'files'` | Where to search: workspace files only, the agent's final reply text only, or both. Use `'response'` or `'both'` for MCP-only evals where the agent never writes files. Not applicable to `notContainsInSource`. |
 
 The event-based primitives (`ranCommand`, `ranCommandOneOf`, `wroteFile`) inspect the agent's tool-call trace rather than workspace file contents. They only produce meaningful results in agent mode — in baseline mode (no tool calls), they gracefully fail. The `level` parameter is **required** and must be `GraderLevel.L4` or `GraderLevel.L5` (the type system enforces this). Use L4 for behavioral checks like verifying the agent explicitly installed dependencies. To grade compilation, prefer `compiles()` over `ranCommand(...build...)`: `ranCommand` only checks whether the agent ran a build in its trace, whereas `compiles()` runs the eval's `compile_command` itself after the agent finishes, so output that compiles passes even if the agent never ran the build.
+
+The skill primitives (`skillActivated`, `skillNotActivated`, `readSkillReference`, `notReadSkillReference`) also read the trace. They count only successful events and reads under a runner install folder (`.claude`, `.codex`, `.gemini`, `.github`, `.agents`) followed by `skills/<skill>/`; a `skills/` folder anywhere else, such as `src/skills/`, never counts. They throw when the grader is defined if the skill name is empty or contains `/` or `\`, or if a ref is empty, not a string, or starts with `skills/` or the skill name. Which graders run depends only on their level, not on the tools config, so `skillActivated` and `readSkillReference` fail in `agent` and `agent --tools mcp` runs where no skill is installed, and lower those scores. Add them only to evals that are run with `--tools skills`.
 
 `calledTool` / `calledToolOneOf` also inspect the tool-call trace, matching against MCP invocations recorded as `mcp__<server>__<tool>`. They match the tool name case-insensitively as a substring and exclude errored calls, so they only produce meaningful results in `--tools mcp` agent configs.
 

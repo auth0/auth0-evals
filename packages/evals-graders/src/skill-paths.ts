@@ -27,16 +27,25 @@ export function normalise(p: string): string[] {
   return out;
 }
 
+/** Folders the runners install skills under: `<root>/skills/<name>/`. */
+const SKILL_ROOTS = new Set(['.claude', '.codex', '.gemini', '.github', '.agents']);
+
 /**
- * Locate the last `skills/<name>/<rest>` in a path. Absolute and relative paths
- * compare equal because only the segments from `skills/` on are returned.
+ * Locate the first `<root>/skills/<name>/<rest>` in a path, where `<root>` is a
+ * runner install folder (`.claude`, `.codex`, `.gemini`, `.github`, `.agents`).
+ * Absolute and relative paths compare equal because only the segments from
+ * `skills/` on are returned. A bare `skills/` folder elsewhere (an app's own
+ * `src/skills/`) is not an installed skill.
  */
 export function parseSkillPath(path: unknown): SkillPath | null {
   if (typeof path !== 'string') return null;
   const segs = normalise(path);
-  const i = segs.lastIndexOf('skills');
-  if (i < 0 || i + 1 >= segs.length) return null;
-  return { skill: segs[i + 1] as string, rel: segs.slice(i + 2) };
+  for (let i = 0; i + 2 < segs.length; i++) {
+    if (SKILL_ROOTS.has(segs[i] as string) && segs[i + 1] === 'skills') {
+      return { skill: segs[i + 2] as string, rel: segs.slice(i + 3) };
+    }
+  }
+  return null;
 }
 
 const isWordChar = (c: string): boolean =>
@@ -319,7 +328,8 @@ function stripQuotes(cmd: string, operands: string[]): string {
 
 /**
  * Skill path operands of the file-reading commands in a shell command; empty
- * when the command has a write operator. Quoted operands keep their spaces,
+ * when the command has a write operator. Commands on the right of `||` are
+ * skipped because they may not have run. Quoted operands keep their spaces,
  * `bash -lc "..."` wrappers are looked through, and commands that do not read
  * file contents (`echo`, `ls`) never contribute a path.
  */
@@ -327,7 +337,18 @@ function pathsFromCommand(cmd: unknown): string[] {
   if (typeof cmd !== 'string' || hasWriteOp(cmd)) return [];
   const operands: string[] = [];
   const out: string[] = [];
-  for (const segment of stripQuotes(cmd, operands).split(/[;&|()\n]+/)) {
+  // Odd entries are the separators between commands. Commands after `||` run only
+  // when the left side failed, so they are skipped until the next `;` or newline.
+  let skipping = false;
+  for (const [idx, segment] of stripQuotes(cmd, operands)
+    .split(/([;&|()\n]+)/)
+    .entries()) {
+    if (idx % 2 === 1) {
+      if (segment.includes('||')) skipping = true;
+      else if (segment.includes(';') || segment.includes('\n')) skipping = false;
+      continue;
+    }
+    if (skipping) continue;
     const tokens = segment.split(/\s+/).filter((t) => t !== '');
     let at = 0;
     // `bash -lc "cat a"` leaves `bash -lc cat a`: the command starts after the -c flag.

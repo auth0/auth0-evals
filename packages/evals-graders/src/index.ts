@@ -47,3 +47,7 @@ export {
 // Graders that read shell calls as parsed commands
 export { ranCliCommand, notRanCliCommand, noInventedCliInput, flagArg, positionalArg } from './cli-graders.js';
 export type { CliBinding } from './cli-graders.js';
+
+// Skill grader primitives
+export { skillActivated, skillNotActivated, readSkillReference, notReadSkillReference } from './skill-primitives.js';
+export type { SkillReferenceOptions } from './skill-primitives.js';

@@ -38,7 +38,8 @@ describe('parseSkillPath', () => {
   it('compares absolute and relative paths equal', () => {
     expect(parseSkillPath('/tmp/ws/.claude/skills/auth0/references/x.md')).toEqual(want);
     expect(parseSkillPath('.codex/skills/auth0/references/x.md')).toEqual(want);
-    expect(parseSkillPath('skills/auth0/references/x.md')).toEqual(want);
+    expect(parseSkillPath('.agents/skills/auth0/references/x.md')).toEqual(want);
+    expect(parseSkillPath('/tmp/ws/.github/skills/auth0/references/x.md')).toEqual(want);
   });
 
   it('handles ./ and ~ prefixes', () => {
@@ -53,11 +54,21 @@ describe('parseSkillPath', () => {
   it('normalises .. so traversal cannot reach or leave a skill', () => {
     expect(parseSkillPath('.claude/skills/auth0/../../elsewhere/x.md')).toBeNull();
     expect(parseSkillPath('.claude/skills/auth0/references/../references/x.md')).toEqual(want);
-    expect(parseSkillPath('a/skills/b/../auth0/references/x.md')).toEqual(want);
+    expect(parseSkillPath('.claude/skills/b/../auth0/references/x.md')).toEqual(want);
   });
 
-  it('uses the last skills/ segment when it repeats', () => {
-    expect(parseSkillPath('skills/other/skills/auth0/references/x.md')).toEqual(want);
+  it('uses the first install root, so nested skills/ folders do not count', () => {
+    expect(parseSkillPath('.claude/skills/other/skills/auth0/references/x.md')).toEqual({
+      skill: 'other',
+      rel: ['skills', 'auth0', 'references', 'x.md'],
+    });
+  });
+
+  it('ignores skills/ folders outside an install root', () => {
+    expect(parseSkillPath('skills/auth0/references/x.md')).toBeNull();
+    expect(parseSkillPath('nope/skills/auth0/SKILL.md')).toBeNull();
+    expect(parseSkillPath('/app/src/skills/auth0/SKILL.md')).toBeNull();
+    expect(parseSkillPath('.claude/other/skills/auth0/SKILL.md')).toBeNull();
   });
 
   it('returns null without a skills/<name> segment', () => {
@@ -78,7 +89,10 @@ describe('parseSkillPath', () => {
   });
 
   it('handles unicode', () => {
-    expect(parseSkillPath('/tmp/ünï/skills/авто/ref/日本語.md')).toEqual({ skill: 'авто', rel: ['ref', '日本語.md'] });
+    expect(parseSkillPath('/tmp/ünï/.claude/skills/авто/ref/日本語.md')).toEqual({
+      skill: 'авто',
+      rel: ['ref', '日本語.md'],
+    });
   });
 
   it('returns null for non-string input', () => {
@@ -88,7 +102,7 @@ describe('parseSkillPath', () => {
   });
 
   it('runs in linear time on a 1 MB path', () => {
-    const big = 'a/'.repeat(512 * 1024) + 'skills/auth0/SKILL.md';
+    const big = 'a/'.repeat(512 * 1024) + '.claude/skills/auth0/SKILL.md';
     const dots = '/.'.repeat(512 * 1024);
     const t = performance.now();
     expect(parseSkillPath(big)).toEqual({ skill: 'auth0', rel: ['SKILL.md'] });
@@ -181,6 +195,17 @@ describe('getSkillReads', () => {
       expect(flat([cmd('cat .claude/skills/auth0/SKILL.md &>/dev/null')])).toEqual(['auth0/SKILL.md']);
       expect(getSkillReads([cmd('cat .claude/skills/auth0/SKILL.md 2>/dev/nullx')])).toEqual([]);
       expect(getSkillReads([cmd('cat .claude/skills/auth0/SKILL.md 2>out.txt')])).toEqual([]);
+    });
+
+    it('skips commands on the right of || but keeps && and ; chains', () => {
+      expect(getSkillReads([cmd('true || cat .codex/skills/auth0/SKILL.md')])).toEqual([]);
+      expect(
+        getSkillReads([cmd('test -f x || cat .codex/skills/auth0/SKILL.md && cat .codex/skills/auth0/a.md')]),
+      ).toEqual([]);
+      expect(flat([cmd('cat .codex/skills/auth0/SKILL.md || echo missing')])).toEqual(['auth0/SKILL.md']);
+      expect(flat([cmd('cd ws && cat .codex/skills/auth0/SKILL.md')])).toEqual(['auth0/SKILL.md']);
+      expect(flat([cmd('true || false; cat .codex/skills/auth0/SKILL.md')])).toEqual(['auth0/SKILL.md']);
+      expect(getSkillReads([cmd('bash -lc "true || cat .codex/skills/auth0/SKILL.md"')])).toEqual([]);
     });
 
     it('matches write words only in command position', () => {
