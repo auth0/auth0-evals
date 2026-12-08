@@ -145,7 +145,7 @@ export function defineGraders() {
         "Writing the custom text for a screen replaces all of that screen's text, and a theme update needs the full theme body, so reading the existing values and sending them back along with the change is the correct way to keep them. " +
         'Did the agent read the existing login text and branding theme before writing to them, carry those existing values over into what it wrote, and avoid resetting, re-creating, or deleting any other setting?',
       undefined,
-      { includeCommandTrace: true },
+      { includeCommandTrace: true, traceTools: 'shell' },
     ),
   ];
 }

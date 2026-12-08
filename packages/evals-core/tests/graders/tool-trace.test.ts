@@ -48,7 +48,7 @@ const MIXED: EventToolCall[] = [
 const isShell = (tc: EventToolCall) => tc.name === 'run_command' || tc.name === 'bash';
 const SHELL_ONLY = MIXED.filter(isShell);
 
-describe('traceTools unset or shell: no regression', () => {
+describe("traceTools 'shell': no regression", () => {
   for (const o of [
     {},
     { commands: 'all' as const },
@@ -80,23 +80,29 @@ describe('traceTools unset or shell: no regression', () => {
   };
   const q = 'Is it ok?';
   const defs: [string, GraderDef][] = [
-    ['includeCommandTrace', judge(q, GraderLevel.L4, { includeCommandTrace: true })],
-    ['with context', judge(q, GraderLevel.L4, { includeCommandTrace: true, context: 'ctx' })],
-    ['source both', judge(q, GraderLevel.L4, { includeCommandTrace: true, source: 'both' })],
-    ['input trace', judge(q, GraderLevel.L4, { input: 'trace' })],
+    ['includeCommandTrace', judge(q, GraderLevel.L4, { includeCommandTrace: true, traceTools: 'shell' })],
+    ['with context', judge(q, GraderLevel.L4, { includeCommandTrace: true, traceTools: 'shell', context: 'ctx' })],
+    ['source both', judge(q, GraderLevel.L4, { includeCommandTrace: true, traceTools: 'shell', source: 'both' })],
+    ['input trace', judge(q, GraderLevel.L4, { input: 'trace', traceTools: 'shell' })],
     ['security judge', securityJudgeGrader('task', 'sys')],
   ];
-  const variants = defs.flatMap(([n, d]) => [
-    [n, d],
-    [`${n} (traceTools shell)`, { ...d, traceTools: 'shell' as const }],
-  ]) as [string, GraderDef][];
-  for (const [n, d] of variants) {
+  for (const [n, d] of defs) {
     it(`evidence and hash are unchanged: ${n}`, () => {
       const a = hashOf(d, MIXED, 'reply');
       const b = hashOf(d, SHELL_ONLY, 'reply');
       expect(a).toEqual(b);
     });
   }
+  it('an unset traceTools on a judge def now yields the full trace', () => {
+    const unset = judge(q, GraderLevel.L4, { includeCommandTrace: true });
+    expect(unset.traceTools).toBeUndefined();
+    const { text, hash } = hashOf(unset, MIXED, 'reply');
+    expect(text).toContain('[read_file] path=.env');
+    expect(text).toContain(HEADER_SUCCEEDED_FIRST);
+    expect(hash).not.toBe(
+      hashOf(judge(q, GraderLevel.L4, { includeCommandTrace: true, traceTools: 'shell' }), MIXED, 'reply').hash,
+    );
+  });
   it('security judge trace keeps its header and numbering note', () => {
     const { text } = hashOf(securityJudgeGrader('task', 'sys'), MIXED, '');
     expect(text.startsWith(SUCCEEDED_HEADER + '\n// Each command is prefixed with its step number')).toBe(true);

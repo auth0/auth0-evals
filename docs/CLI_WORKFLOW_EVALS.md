@@ -78,7 +78,7 @@ export function defineGraders() {
 }
 ```
 
-A workflow judge that must see failed attempts (retries, recovery) can add `traceCommands: 'all'` with `input: 'trace'` or `'both'`. Failed commands then appear in the trace, prefixed `[FAILED]`. Add `traceTools: 'all'` for a judge that must also see non-shell tool calls (file reads, writes, searches, MCP calls).
+A workflow judge that must see failed attempts (retries, recovery) can add `traceCommands: 'all'` with `input: 'trace'` or `'both'`. Failed commands then appear in the trace, prefixed `[FAILED]`. The trace also lists non-shell tool calls (file reads, writes, searches, MCP calls) by default; set `traceTools: 'shell'` for a shell-commands-only trace.
 
 `tenantState(description, level, predicate)` requires L4 or L5. The predicate receives `{ pre, post, seeded }` and returns `true` to pass, `false` to fail, or a string to fail with that reason. The reason is persisted in the scores file, so never put secrets or raw snapshots in it. The snapshots themselves are never written to the scores file. The run artefact keeps a masked copy, so a grade phase can run the same predicates. The grader needs a fixture with a `snapshot` hook, and fails without one. If the predicate throws, the grader fails with a generic message, so an assertion error that quotes snapshot values is never persisted.
 

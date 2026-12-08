@@ -47,7 +47,7 @@ export function defineGraders() {
         'to http://localhost:3000, and name the ' +
         'application `Quickstart SPA` — using only the Auth0 CLI, not the dashboard or Terraform?',
       undefined,
-      { includeCommandTrace: true },
+      { includeCommandTrace: true, traceTools: 'shell' },
     ),
   ];
 }

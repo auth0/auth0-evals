@@ -93,8 +93,8 @@ export interface GraderDef {
    */
   traceCommands?: TraceCommands;
   /**
-   * Judge graders only. `'shell'` (default) lists shell commands only; `'all'`
-   * also lists non-shell tool calls. Only meaningful when `input !== 'files'`.
+   * Judge graders only. `'all'` (default) lists non-shell tool calls
+   * too; `'shell'` lists shell commands only. Only meaningful when `input !== 'files'`.
    * The `traceCommands` filtering applies to these calls too.
    */
   traceTools?: TraceTools;
@@ -187,7 +187,7 @@ export type GraderSource = 'files' | 'response' | 'both';
 /**
  * What a judge grader reads from the agent's run.
  * - `'files'` (default) — workspace files.
- * - `'trace'` — the agent's command trace only (successful commands unless `traceCommands: 'all'`; plus non-shell tool calls with `traceTools: 'all'`).
+ * - `'trace'` — the agent's command trace only (successful commands unless `traceCommands: 'all'`; plus non-shell tool calls unless `traceTools: 'shell'`).
  * - `'both'` — workspace files AND command trace.
  */
 export type JudgeInput = 'files' | 'trace' | 'both';
@@ -201,8 +201,8 @@ export type TraceCommands = 'succeeded' | 'all';
 
 /**
  * Which tool calls a judge's trace includes.
- * - `'shell'` (default) — shell commands only.
- * - `'all'` — also lists every non-shell tool call (file reads/writes, searches, web fetches,
+ * - `'shell'` — shell commands only.
+ * - `'all'` (default) — also lists every non-shell tool call (file reads/writes, searches, web fetches,
  *   MCP calls, …) in order, as `[tool_name] args`, redacted and capped.
  */
 export type TraceTools = 'shell' | 'all';

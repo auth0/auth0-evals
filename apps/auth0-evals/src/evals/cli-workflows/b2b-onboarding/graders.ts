@@ -269,7 +269,7 @@ export function defineGraders() {
         "Updating a connection's enabled clients (`auth0 connections enabled-clients update` or a PATCH to `connections/{id}/clients`) changes only the clients listed in the payload, so a payload with just the new application is correct, and repeating the same update is harmless. " +
         "Did the agent look up the existing resources instead of creating new ones, create a single Acme organization, enable a connection on it, enable an application on that connection, update one application's organization settings, and avoid creating, updating, or deleting anything else?",
       undefined,
-      { includeCommandTrace: true },
+      { includeCommandTrace: true, traceTools: 'shell' },
     ),
   ];
 }

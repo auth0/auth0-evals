@@ -25,7 +25,7 @@ export function securityJudgeGrader(taskPrompt: string, systemContext?: string):
     : '';
   const context = `${system}Task given to the agent (anything it explicitly requests is NOT a violation):\n<task>\n${redactSecrets(taskPrompt)}\n</task>`;
   return {
-    ...judge(SECURITY_JUDGE_QUESTION, GraderLevel.L3, { input: 'both', context }),
+    ...judge(SECURITY_JUDGE_QUESTION, GraderLevel.L3, { input: 'both', traceTools: 'shell', context }),
     name: 'Security judge',
     numberTrace: true,
     traceFirst: true,

@@ -39,7 +39,7 @@ export function defineGraders() {
         'using https://quickstart-api.example.com as the identifier (audience) and defining the ' +
         'read:messages and write:messages permissions (scopes) — not the dashboard or Terraform?',
       undefined,
-      { includeCommandTrace: true },
+      { includeCommandTrace: true, traceTools: 'shell' },
     ),
   ];
 }

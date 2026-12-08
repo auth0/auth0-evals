@@ -223,7 +223,7 @@ export function defineGraders() {
         'The trace shows the commands but not their output, so client IDs cannot be matched to application names, and separate checks already verify which application received the grant. ' +
         'Did the agent look up existing applications instead of creating a new Fulfillment Worker, create the Partner Portal SPA and the Orders API, create a single client grant for the Orders API, and avoid creating, updating, or deleting any other application?',
       undefined,
-      { includeCommandTrace: true },
+      { includeCommandTrace: true, traceTools: 'shell' },
     ),
   ];
 }

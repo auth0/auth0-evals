@@ -181,8 +181,8 @@ function formatFullTrace(toolCalls: EventToolCall[], opts: { commands?: TraceCom
  * `opts.numbered` prefixes each listed command with its step number (`#1`, `#2`, …),
  * counted after filtering, so the judge can cite steps.
  *
- * `opts.tools` controls which tools appear. `'shell'` (default) lists shell commands only.
- * `'all'` also lists every non-shell tool call (`[tool_name] args`), interleaved in order
+ * `opts.tools` controls which tools appear. `'shell'` (the default of this helper; the judge
+ * default in {@link buildJudgeEvidence} is `'all'`) lists shell commands only. `'all'` also lists every non-shell tool call (`[tool_name] args`), interleaved in order
  * with the shell commands; see {@link formatFullTrace}.
  *
  * `causedError` is each runner's own failure signal: Claude tool `is_error`, Codex
@@ -272,7 +272,7 @@ export function buildJudgeEvidence(
       ? formatCommandTrace(ctx.toolCalls ?? [], {
           commands: def.traceCommands ?? 'succeeded',
           numbered: def.numberTrace === true,
-          tools: def.traceTools ?? 'shell',
+          tools: def.traceTools ?? 'all',
         })
       : '';
   if (input === 'trace' && traceText.length === 0) return undefined;

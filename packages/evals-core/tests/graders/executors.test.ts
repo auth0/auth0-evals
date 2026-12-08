@@ -617,7 +617,12 @@ describe('llmJudgeExecutor — includeCommandTrace gate', () => {
   });
 
   it('appends the command trace to the judge input when includeCommandTrace is true', async () => {
-    const def = makeDef({ kind: 'judge', question: 'Did the CLI enforce MFA?', includeCommandTrace: true });
+    const def = makeDef({
+      kind: 'judge',
+      question: 'Did the CLI enforce MFA?',
+      includeCommandTrace: true,
+      traceTools: 'shell',
+    });
     await llmJudgeExecutor.execute(def, judgeCtx({ 'app.ts': 'console.log(1)' }, trace));
 
     expect(llmJudgeMock).toHaveBeenCalledOnce();
@@ -627,7 +632,13 @@ describe('llmJudgeExecutor — includeCommandTrace gate', () => {
   });
 
   it('llmJudgeExecutor sends numbered trace when def.numberTrace', async () => {
-    const def = makeDef({ kind: 'judge', question: 'Is this correct?', input: 'trace', numberTrace: true });
+    const def = makeDef({
+      kind: 'judge',
+      question: 'Is this correct?',
+      input: 'trace',
+      numberTrace: true,
+      traceTools: 'shell',
+    });
     await llmJudgeExecutor.execute(def, judgeCtx({}, trace));
 
     const code = sentCode()!;
@@ -636,7 +647,13 @@ describe('llmJudgeExecutor — includeCommandTrace gate', () => {
   });
 
   it('traceFirst puts trace before files', async () => {
-    const def = makeDef({ kind: 'judge', question: 'Is this correct?', input: 'both', traceFirst: true });
+    const def = makeDef({
+      kind: 'judge',
+      question: 'Is this correct?',
+      input: 'both',
+      traceFirst: true,
+      traceTools: 'shell',
+    });
     await llmJudgeExecutor.execute(def, judgeCtx({ 'app.ts': 'console.log(1)' }, trace));
 
     const code = sentCode()!;
@@ -663,7 +680,7 @@ describe('llmJudgeExecutor — includeCommandTrace gate', () => {
   });
 
   it('default order unchanged without traceFirst', async () => {
-    const def = makeDef({ kind: 'judge', question: 'Is this correct?', input: 'both' });
+    const def = makeDef({ kind: 'judge', question: 'Is this correct?', input: 'both', traceTools: 'shell' });
     await llmJudgeExecutor.execute(def, judgeCtx({ 'app.ts': 'console.log(1)' }, trace));
 
     const code = sentCode()!;
@@ -695,7 +712,7 @@ describe('llmJudgeExecutor — includeCommandTrace gate', () => {
     const run = async (overrides: Partial<GraderDef>, toolCalls: EventToolCall[] = trace) => {
       const ctx = { ...judgeCtx(files, toolCalls), agentText: 'the final reply' };
       const result = await llmJudgeExecutor.execute(
-        makeDef({ kind: 'judge', question: 'Is this correct?', ...overrides }),
+        makeDef({ kind: 'judge', question: 'Is this correct?', traceTools: 'shell', ...overrides }),
         ctx,
       );
       const code = sentCode();

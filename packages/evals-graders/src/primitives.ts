@@ -105,9 +105,8 @@ export interface JudgeOptions {
    */
   traceCommands?: TraceCommands;
   /**
-   * Which tool calls the trace lists: `'shell'` (default) for shell commands
-   * only, or `'all'`, which also lists non-shell tool calls as
-   * `[tool_name] args`. Throws with `input: 'files'` (the default), since no
+   * Which tool calls the trace lists: `'all'` (default) also lists non-shell tool
+   * calls as `[tool_name] args`; `'shell'` lists shell commands only. Throws with `input: 'files'` (the default), since no
    * trace is sent.
    */
   traceTools?: TraceTools;
