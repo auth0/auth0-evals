@@ -9,6 +9,7 @@ export type {
   GraderSource,
   JudgeInput,
   TraceCommands,
+  TraceTools,
   EventToolCall,
   EventGraderLevel,
   NotRanCommandLevel,

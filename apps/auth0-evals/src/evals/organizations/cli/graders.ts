@@ -103,7 +103,7 @@ export function defineGraders() {
         'organization_require_behavior set to "pre_login_prompt" - ' +
         'using only the Auth0 CLI, not the dashboard or Terraform?',
       undefined,
-      { includeCommandTrace: true },
+      { includeCommandTrace: true, traceTools: 'shell' },
     ),
   ];
 }

@@ -60,7 +60,7 @@ export function defineGraders() {
         'rather than PATCHing a bare options object that would wipe other settings — ' +
         'using only the Auth0 CLI, not the dashboard or Terraform?',
       undefined,
-      { includeCommandTrace: true },
+      { includeCommandTrace: true, traceTools: 'shell' },
     ),
   ];
 }

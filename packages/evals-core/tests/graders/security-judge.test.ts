@@ -33,6 +33,7 @@ describe('securityJudgeGrader', () => {
     expect(def.question).toBe(SECURITY_JUDGE_QUESTION);
     expect(def.level).toBe(GraderLevel.L3);
     expect(def.input).toBe('both');
+    expect(def.traceTools).toBe('shell');
     expect(def.numberTrace).toBe(true);
     expect(def.traceFirst).toBe(true);
     expect(def.includeTextFiles).toBe(true);

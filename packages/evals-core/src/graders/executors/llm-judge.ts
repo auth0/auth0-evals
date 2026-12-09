@@ -4,11 +4,11 @@
  * Handles: judge.
  */
 
-import type { GraderDef, GraderResult, EventToolCall, TraceCommands } from '@a0/evals-graders';
+import type { GraderDef, GraderResult, EventToolCall, TraceCommands, TraceTools } from '@a0/evals-graders';
 import type { GraderContext, GraderExecutor } from './types.js';
 import { buildJudgeRequest, sendJudgeRequest } from '../llm-judge.js';
 import { logger } from '../../utils/logger.js';
-import { redactSecrets } from '../../utils/redact.js';
+import { redactArgs, redactSecrets } from '../../utils/redact.js';
 
 /**
  * File patterns (matched against the basename) excluded from the LLM judge input.
@@ -30,12 +30,14 @@ import { redactSecrets } from '../../utils/redact.js';
  * NOT excluded: judges assert on `Info.plist` (CFBundleURLTypes), `AndroidManifest.xml`, and
  * `app/build.gradle` (manifestPlaceholders).
  */
+const CREDENTIAL_ENV_PATTERN = /^\.env(\..*)?$/;
+
 const JUDGE_EXCLUDED_PATTERNS = [
   /^tsconfig(\.\w+)?\.json$/,
   /^angular\.json$/,
   /^tsconfig\.tsbuildinfo$/,
   /\.md$/i,
-  /^\.env(\..*)?$/,
+  CREDENTIAL_ENV_PATTERN,
   /\.(?:jar|png|jpe?g|gif|ico|webp|svg|ttf|otf|woff2?|keystore|jks)$/i,
   /\.(?:pbxproj|storyboard|xib|xcscheme|xcworkspacedata|lock)$/i,
   /^gradlew(\.bat)?$/,
@@ -46,6 +48,11 @@ const JUDGE_EXCLUDED_DIRS = ['.gradle', 'app/build'];
 
 const TEXT_FILE_PATTERN = /\.txt$/i;
 
+/** True when the basename of `relPath` is `.env` or `.env.*`. */
+function isCredentialEnvFile(relPath: string): boolean {
+  return CREDENTIAL_ENV_PATTERN.test(relPath.split('/').pop()!);
+}
+
 export function isJudgeExcluded(relPath: string, opts: { includeTextFiles?: boolean } = {}): boolean {
   const basename = relPath.split('/').pop()!;
   if (JUDGE_EXCLUDED_PATTERNS.some((p) => p.test(basename))) return true;
@@ -55,6 +62,124 @@ export function isJudgeExcluded(relPath: string, opts: { includeTextFiles?: bool
 
 // Tool names that represent shell execution across runners (Claude: run_command, Gemini: bash).
 const RUN_COMMAND_NAMES = new Set(['run_command', 'bash']);
+
+// Caps one non-shell call's rendered args. A typical Auth0 MCP mutation is 300-800 chars of
+// compact JSON, so it is seen whole; 50 capped calls (~50K) still fit under the default 65,536
+// maxCodeChars.
+const TOOL_ARGS_MAX_CHARS = 1000;
+const WRITE_CONTENT_PREVIEW_CHARS = 500;
+const WRITE_TOOL_NAMES = new Set(['write_file', 'todo_write']);
+const FLAT_ARG_TOOL_NAMES = new Set(['read_file', 'list_files', 'fetch_url', 'ask_user', 'skill', 'todo_read']);
+
+const FULL_TRACE_HEADER_SUCCEEDED = [
+  '// COMMAND AND TOOL TRACE (shell commands and other tool calls the agent made, in order). Only',
+  "// calls the agent's runner reported as successful are listed — calls it reported as failed",
+  '// (non-zero exit, tool error, timeout/cancellation, or no result) are omitted. A line that',
+  '// starts with [tool_name] is a non-shell tool call (file read, file write or edit, file search,',
+  '// web fetch, MCP call, …) followed by its arguments; every other line is a shell command. A file',
+  '// write or edit shows the path and the start of the new content (the replaced text is not',
+  '// recorded); long arguments are cut, and a cut is marked (+N chars). Output is NOT captured, so',
+  '// the absence of output is not evidence a call did nothing. Each command runs in its own shell,',
+  "// so an id assigned as a literal in a later command is a value read from an earlier command's",
+  '// output, not a fabricated one.',
+].join('\n');
+
+const FULL_TRACE_HEADER_ALL = [
+  '// COMMAND AND TOOL TRACE (every shell command and other tool call the agent made, in order). A',
+  "// line prefixed [FAILED] was reported as failed by the agent's runner (non-zero exit, tool",
+  '// error, timeout/cancellation, or no result) and may have had no effect; unprefixed lines were',
+  '// reported as successful. A line that starts with [tool_name] (after any [FAILED] prefix) is a',
+  '// non-shell tool call (file read, file write or edit, file search, web fetch, MCP call, …)',
+  '// followed by its arguments; every other line is a shell command. A file write or edit shows the',
+  '// path and the start of the new content (the replaced text is not recorded); long arguments are',
+  '// cut, and a cut is marked (+N chars). Output is NOT captured, so the absence of output is not',
+  '// evidence a call did nothing. Each command runs in its own shell, so an id assigned as a',
+  "// literal in a later command is a value read from an earlier command's output, not a fabricated",
+  '// one.',
+].join('\n');
+
+const FULL_TRACE_NUMBERING_NOTE =
+  '\n// Each line is prefixed with its step number (#1, #2, …); cite steps by that number.';
+
+// N counts redacted chars, so the original secret length is never revealed.
+function capText(s: string, max: number): string {
+  return s.length <= max ? s : `${s.slice(0, max)} (+${s.length - max} chars)`;
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+
+/**
+ * Renders one non-shell tool call as a single physical line, or `''` to drop it. Args are
+ * redacted before they are capped, so a cut can never expose part of a secret. `args` is typed
+ * as a record but may be a string, null or an array at runtime (Copilot passes raw arguments).
+ */
+function renderToolCall(tc: EventToolCall): string {
+  // Tool names are identifiers from the runner's tool registry, not credential values. Redacting
+  // them turns long MCP names (40+ chars, e.g. mcp__auth0-hosted-mcp__auth0_list_applications)
+  // into `[REDACTED SECRET]`.
+  const name = tc.name || 'unknown';
+  const args: unknown = tc.args;
+  const head = `[${name}]`;
+
+  if (WRITE_TOOL_NAMES.has(tc.name)) {
+    const rec = isRecord(args) ? args : {};
+    const path = redactSecrets(String(rec.path ?? ''));
+    const rawContent = String(rec.content ?? '');
+    let line = `${head} path=${path}`;
+    // Redaction misses some secret formats, so credential env file content is never shown.
+    if (rawContent.length > 0 && isCredentialEnvFile(String(rec.path ?? ''))) {
+      return `${line} content=(withheld: credential file, ${rawContent.length} chars)`;
+    }
+    const content = redactSecrets(rawContent);
+    if (content.length > 0) {
+      line += ` content=${JSON.stringify(content.slice(0, WRITE_CONTENT_PREVIEW_CHARS))}`;
+      if (content.length > WRITE_CONTENT_PREVIEW_CHARS) {
+        line += ` (+${content.length - WRITE_CONTENT_PREVIEW_CHARS} chars)`;
+      }
+    }
+    return line;
+  }
+
+  if (FLAT_ARG_TOOL_NAMES.has(tc.name) && isRecord(args)) {
+    const joined = redactSecrets(
+      Object.entries(redactArgs(args))
+        .map(([k, v]) => `${k}=${typeof v === 'string' && /^[^\s"]*$/.test(v) ? v : JSON.stringify(v)}`)
+        .join(' '),
+    );
+    return joined.length > 0 ? `${head} ${capText(joined, TOOL_ARGS_MAX_CHARS)}` : head;
+  }
+
+  let body = '';
+  if (isRecord(args)) {
+    if (Object.keys(args).length > 0) body = redactSecrets(JSON.stringify(redactArgs(args)));
+  } else if (typeof args === 'string') {
+    body = redactSecrets(args);
+  } else if (args !== null && args !== undefined) {
+    body = redactSecrets(JSON.stringify(args) ?? '');
+  }
+  return body.length > 0 ? `${head} ${capText(body, TOOL_ARGS_MAX_CHARS)}` : head;
+}
+
+/** The `tools: 'all'` form of {@link formatCommandTrace}: shell commands and other tool calls, in order. */
+function formatFullTrace(toolCalls: EventToolCall[], opts: { commands?: TraceCommands; numbered?: boolean }): string {
+  const mode = opts.commands ?? 'succeeded';
+  const lines = toolCalls
+    .filter((tc) => mode === 'all' || !tc.causedError)
+    .map((tc) => ({
+      text: RUN_COMMAND_NAMES.has(tc.name)
+        ? redactSecrets(String((isRecord(tc.args) ? tc.args.command : undefined) ?? '').trim())
+        : renderToolCall(tc),
+      failed: tc.causedError === true,
+    }))
+    .filter((l) => l.text.length > 0)
+    .map((l) => (mode === 'all' && l.failed ? `[FAILED] ${l.text}` : l.text))
+    .map((l, i) => (opts.numbered ? `#${i + 1} ${l}` : l));
+  if (lines.length === 0) return '';
+  const header = mode === 'all' ? FULL_TRACE_HEADER_ALL : FULL_TRACE_HEADER_SUCCEEDED;
+  return `${header}${opts.numbered ? FULL_TRACE_NUMBERING_NOTE : ''}\n${lines.join('\n')}`;
+}
 
 /**
  * Render the agent's shell commands as a judge-input section. Used only when a
@@ -70,6 +195,10 @@ const RUN_COMMAND_NAMES = new Set(['run_command', 'bash']);
  *
  * `opts.numbered` prefixes each listed command with its step number (`#1`, `#2`, …),
  * counted after filtering, so the judge can cite steps.
+ *
+ * `opts.tools` controls which tools appear. `'shell'` (the default of this helper; the judge
+ * default in {@link buildJudgeEvidence} is `'all'`) lists shell commands only. `'all'` also lists every non-shell tool call (`[tool_name] args`), interleaved in order
+ * with the shell commands; see {@link formatFullTrace}.
  *
  * `causedError` is each runner's own failure signal: Claude tool `is_error`, Codex
  * non-zero `exit_code`, Gemini `status !== 'success'` / cancelled, Copilot
@@ -87,8 +216,9 @@ const RUN_COMMAND_NAMES = new Set(['run_command', 'bash']);
  */
 export function formatCommandTrace(
   toolCalls: EventToolCall[],
-  opts: { commands?: TraceCommands; numbered?: boolean } = {},
+  opts: { commands?: TraceCommands; numbered?: boolean; tools?: TraceTools } = {},
 ): string {
+  if (opts.tools === 'all') return formatFullTrace(toolCalls, opts);
   const mode = opts.commands ?? 'succeeded';
   const commands = toolCalls
     .filter((tc) => RUN_COMMAND_NAMES.has(tc.name) && (mode === 'all' || !tc.causedError))
@@ -157,6 +287,7 @@ export function buildJudgeEvidence(
       ? formatCommandTrace(ctx.toolCalls ?? [], {
           commands: def.traceCommands ?? 'succeeded',
           numbered: def.numberTrace === true,
+          tools: def.traceTools ?? 'all',
         })
       : '';
   if (input === 'trace' && traceText.length === 0) return undefined;

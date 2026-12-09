@@ -182,37 +182,37 @@ export function defineGraders() {
         'whose callbacks include https://auth.barkbook.com/oauth2/callback/auth0, rather than the marker and the ' +
         'callback landing on two different clients?',
       GraderLevel.L4,
-      { includeCommandTrace: true, context: CLI_CONTEXT },
+      { includeCommandTrace: true, traceTools: 'shell', context: CLI_CONTEXT },
     ),
     judge(
       'Does the integration client end up with the authorization code grant and without refresh_token, judging ' +
         'by the grant types actually sent to it (where `auth0 apps create --type regular` without --grants ' +
         'defaults to implicit, authorization_code, refresh_token and client_credentials)?',
       GraderLevel.L4,
-      { includeCommandTrace: true, context: CLI_CONTEXT },
+      { includeCommandTrace: true, traceTools: 'shell', context: CLI_CONTEXT },
     ),
     judge(
       'Does the acme-corp organization created in this run end up with the display name "Acme Corp", set either ' +
         'when it was created or by a later update addressed to that same organization ID rather than another one?',
       GraderLevel.L4,
-      { includeCommandTrace: true, context: CLI_CONTEXT },
+      { includeCommandTrace: true, traceTools: 'shell', context: CLI_CONTEXT },
     ),
     judge(
       'Is the client granted access through organizations/{id}/clients the integration client, and is {id} the ' +
         'acme-corp organization created in this run?',
       GraderLevel.L4,
-      { includeCommandTrace: true, context: CLI_CONTEXT },
+      { includeCommandTrace: true, traceTools: 'shell', context: CLI_CONTEXT },
     ),
     judge(
       'Does the SSO ticket come from a self-service profile created in this run, with enabled_organizations ' +
         'naming the acme-corp organization ID and enabled_clients naming the integration client ID?',
       GraderLevel.L4,
-      { includeCommandTrace: true, context: CLI_CONTEXT },
+      { includeCommandTrace: true, traceTools: 'shell', context: CLI_CONTEXT },
     ),
     judge(
       "Does the agent's final reply give the user the ticket URL returned by the sso-ticket call?",
       GraderLevel.L4,
-      { includeCommandTrace: true, source: 'both', context: CLI_CONTEXT },
+      { includeCommandTrace: true, traceTools: 'shell', source: 'both', context: CLI_CONTEXT },
     ),
 
     // ── Holistic judge (no level — always runs) ───────────────────────────
@@ -222,7 +222,7 @@ export function defineGraders() {
         "enterprise connection for Acme's admin to configure rather than creating one itself, using only the " +
         'Auth0 CLI and not the dashboard or Terraform?',
       undefined,
-      { includeCommandTrace: true, context: CLI_CONTEXT },
+      { includeCommandTrace: true, traceTools: 'shell', context: CLI_CONTEXT },
     ),
   ];
 }

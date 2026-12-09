@@ -249,6 +249,46 @@ describe('judge', () => {
     );
   });
 
+  it('leaves traceTools unset by default', () => {
+    expect(judge('Is this correct?').traceTools).toBeUndefined();
+    expect(judge('Is this correct?', undefined, { input: 'trace' }).traceTools).toBeUndefined();
+  });
+
+  it("passes traceTools through with input 'trace' and 'both'", () => {
+    expect(judge('Did the CLI run?', undefined, { input: 'trace', traceTools: 'all' }).traceTools).toBe('all');
+    expect(judge('Did the CLI run?', undefined, { input: 'both', traceTools: 'shell' }).traceTools).toBe('shell');
+  });
+
+  it('accepts traceTools with the includeCommandTrace: true alias', () => {
+    const def = judge('Did the CLI run?', undefined, { includeCommandTrace: true, traceTools: 'all' });
+    expect(def.input).toBe('both');
+    expect(def.traceTools).toBe('all');
+  });
+
+  it("throws when traceTools is set with input 'files'", () => {
+    expect(() => judge('Is this correct?', undefined, { input: 'files', traceTools: 'all' })).toThrow(
+      /traceTools: 'all' has no effect with input: 'files'/,
+    );
+  });
+
+  it("throws when traceTools is set and input defaults to 'files'", () => {
+    expect(() => judge('Is this correct?', undefined, { traceTools: 'all' })).toThrow(
+      /traceTools: 'all' has no effect with input: 'files'/,
+    );
+  });
+
+  it("throws for traceTools 'shell' with input 'files' too", () => {
+    expect(() => judge('Is this correct?', undefined, { input: 'files', traceTools: 'shell' })).toThrow(
+      /traceTools: 'shell' has no effect/,
+    );
+  });
+
+  it('combines traceTools with traceCommands', () => {
+    const def = judge('Did the CLI run?', undefined, { input: 'trace', traceCommands: 'all', traceTools: 'all' });
+    expect(def.traceCommands).toBe('all');
+    expect(def.traceTools).toBe('all');
+  });
+
   it('throws when includeCommandTrace contradicts input', () => {
     expect(() => judge('Is this correct?', undefined, { input: 'files', includeCommandTrace: true })).toThrow(
       /contradicts/,

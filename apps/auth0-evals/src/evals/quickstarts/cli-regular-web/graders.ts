@@ -47,7 +47,7 @@ export function defineGraders() {
         'Auth0 CLI (via `auth0 apps create --type regular`, `auth0 qs setup --type regular`, or a raw `auth0 api post clients` call), set the callback URL to http://localhost:3000/callback and the logout URL to http://localhost:3000, and name the application `Quickstart Web App` — ' +
         'using only the Auth0 CLI, not the dashboard or Terraform?',
       undefined,
-      { includeCommandTrace: true },
+      { includeCommandTrace: true, traceTools: 'shell' },
     ),
   ];
 }

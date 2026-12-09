@@ -11,6 +11,7 @@ import type {
   GraderSource,
   JudgeInput,
   TraceCommands,
+  TraceTools,
   EventToolCall,
   EventGraderLevel,
   NotRanCommandLevel,
@@ -104,6 +105,12 @@ export interface JudgeOptions {
    */
   traceCommands?: TraceCommands;
   /**
+   * Which tool calls the trace lists: `'all'` (default) also lists non-shell tool
+   * calls as `[tool_name] args`; `'shell'` lists shell commands only. Throws with `input: 'files'` (the default), since no
+   * trace is sent.
+   */
+  traceTools?: TraceTools;
+  /**
    * Append the agent's successful command trace to the judge's input.
    *
    * @deprecated Use `{ input: 'both' }`. Throws if combined with a contradicting `input`.
@@ -185,6 +192,12 @@ export function judge(question: string, level?: GraderLevel, options: JudgeOptio
         "Set input: 'trace' | 'both', or drop traceCommands.",
     );
   }
+  if (options.traceTools !== undefined && input === 'files') {
+    throw new Error(
+      `judge: traceTools: '${options.traceTools}' has no effect with input: 'files' (no command trace is sent). ` +
+        "Set input: 'trace' | 'both', or drop traceTools.",
+    );
+  }
   return {
     kind: 'judge',
     question,
@@ -193,6 +206,7 @@ export function judge(question: string, level?: GraderLevel, options: JudgeOptio
     input,
     includeCommandTrace: input !== 'files',
     traceCommands: options.traceCommands,
+    traceTools: options.traceTools,
     source: options.source,
     context: options.context,
   };
