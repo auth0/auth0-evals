@@ -20,6 +20,10 @@ report-axis.html
 **/.swiftpm/
 **/Package.resolved
 **/.build/
+# Vendored @auth0/auth0-angular build (ships skills/) for the Angular scaffolds.
+# Kept under .build/ because graders and the scorer skip that directory.
+!apps/auth0-evals/src/evals/quickstarts/angular/scaffold/.build/
+!apps/auth0-evals/src/evals/enterprise-connect/angular/scaffold/.build/
 
 # Gradle / Android build artifacts. Scaffolds ship sources only; build.gradle
 # and gradle/wrapper/ stay tracked — these patterns match generated dirs only.

@@ -1,0 +1,45 @@
+{
+  "name": "@auth0/auth0-angular",
+  "version": "2.17.0",
+  "description": "Auth0 SDK for Angular Single Page Applications (SPA)",
+  "keywords": [
+    "auth0",
+    "login",
+    "Authorization Code Grant Flow",
+    "PKCE",
+    "Single Page Application authentication",
+    "SPA authentication",
+    "angular"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/auth0/auth0-angular.git"
+  },
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/auth0/auth0-angular/issues"
+  },
+  "homepage": "https://github.com/auth0/auth0-angular#readme",
+  "peerDependencies": {
+    "@angular/common": ">=13",
+    "@angular/core": ">=13",
+    "@angular/router": ">=13"
+  },
+  "dependencies": {
+    "tslib": "^2.0.0",
+    "@auth0/auth0-spa-js": "^2.31.0"
+  },
+  "schematics": "./schematics/collection.json",
+  "module": "fesm2022/auth0-auth0-angular.mjs",
+  "typings": "index.d.ts",
+  "exports": {
+    "./package.json": {
+      "default": "./package.json"
+    },
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./fesm2022/auth0-auth0-angular.mjs"
+    }
+  },
+  "sideEffects": false
+}

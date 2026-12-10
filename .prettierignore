@@ -1,0 +1,4 @@
+# Copies that must stay byte-identical to their sources: a local override of the
+# agent-skills skill, and the vendored @auth0/auth0-angular build in the Angular scaffolds.
+apps/auth0-evals/skills/
+apps/auth0-evals/src/evals/**/scaffold/.build/
