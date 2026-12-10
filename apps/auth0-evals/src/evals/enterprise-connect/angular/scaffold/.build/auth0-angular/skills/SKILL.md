@@ -24,13 +24,13 @@ troubleshooting is in [FAQ.md](https://github.com/auth0/auth0-angular/blob/main/
 
 - **Tenant:** a **Single Page Application** whose Allowed Callback URLs, Allowed
   Logout URLs, and Allowed Web Origins include the app origin
-  (`http://localhost:4200` for `ng serve`). See README → *Configure Auth0*.
+  (`http://localhost:4200` for `ng serve`). See README → _Configure Auth0_.
 - **Config values:** `domain` and `clientId` are public. Put them in
   `src/environments/environment.ts` — Angular has no runtime `.env` support. A
   SPA never has a client secret.
 - **NgModule apps:** use `AuthModule.forRoot`, the class `AuthGuard`, and
   `{ provide: HTTP_INTERCEPTORS, useClass: AuthHttpInterceptor, multi: true }`
-  (README → *Configure the SDK*). Everything below applies unchanged.
+  (README → _Configure the SDK_). Everything below applies unchanged.
 
 ## Standalone wiring
 
@@ -74,13 +74,14 @@ export const routes: Routes = [
 ```
 
 ```html
-<!-- branch on isLoading$ first; the component imports AsyncPipe and sets origin = window.location.origin -->
+<!-- src/app/app.component.html — AppComponent injects AuthService (gotcha 2),
+     imports AsyncPipe, and sets origin = window.location.origin. Branch on isLoading$ first. -->
 @if (auth.isLoading$ | async) {
-  <p>Loading…</p>
+<p>Loading…</p>
 } @else if (auth.isAuthenticated$ | async) {
-  <button (click)="auth.logout({ logoutParams: { returnTo: origin } })">Log out</button>
+<button (click)="auth.logout({ logoutParams: { returnTo: origin } }).subscribe()">Log out</button>
 } @else {
-  <button (click)="auth.loginWithRedirect()">Log in</button>
+<button (click)="auth.loginWithRedirect().subscribe()">Log in</button>
 }
 ```
 
@@ -90,14 +91,19 @@ export const routes: Routes = [
    `AuthGuard`). It calls `loginWithRedirect({ appState: { target: state.url } })`,
    so the user lands back on the page they asked for. A hand-written guard that
    calls `loginWithRedirect()` sends them to `/` instead.
-2. **Don't build a callback route.** The SDK handles the `code` and `state`
-   parameters on whichever route Auth0 redirects to, then navigates to
-   `appState.target` (or `/`). Don't call `handleRedirectCallback` yourself, and
-   never put a guard on the `redirect_uri` route — that loops between the app and
-   Auth0 (FAQ #4). If another OAuth provider also redirects to the app, set
-   `skipRedirectCallback` for its path (FAQ #6).
+2. **Inject `AuthService` in the root component.** The SDK handles the `code`
+   and `state` parameters when `AuthService` is first created, then navigates to
+   `appState.target` (or `/`). `provideAuth0` doesn't create it eagerly, so if
+   nothing rendered on the `redirect_uri` route injects `AuthService` (with
+   `redirect_uri: window.location.origin`, that is the component on `/`), the
+   callback is never processed and the user stays signed out. Inject it in
+   `AppComponent`. Don't build a callback route, don't call
+   `handleRedirectCallback` yourself, and never put a guard on the
+   `redirect_uri` route — that loops between the app and Auth0 (FAQ #4). If
+   another OAuth provider also redirects to the app, set `skipRedirectCallback`
+   for its path (FAQ #6).
 3. **The interceptor needs both halves.** `httpInterceptor.allowedList` in the SDK
-   config *and* `provideHttpClient(withInterceptors([authHttpInterceptorFn]))`.
+   config _and_ `provideHttpClient(withInterceptors([authHttpInterceptorFn]))`.
    With either missing, requests go out with no `Authorization` header and no
    error.
 4. **`allowedList` strings match exactly or by trailing `*` prefix only.** The
@@ -116,9 +122,11 @@ export const routes: Routes = [
 7. **Branch on `isLoading$` before `isAuthenticated$`.** `isAuthenticated$` emits
    only after loading finishes, so a template without a loading branch flashes
    the logged-out UI on every page load.
-8. **`getAccessTokenSilently()` is lazy.** Nothing happens until it is subscribed
-   (`subscribe`, `async` pipe, or `firstValueFrom`). `loginWithRedirect()` and
-   `logout()` start immediately, so subscribing to those is optional.
+8. **Subscribe to every `AuthService` call.** `getAccessTokenSilently()` is lazy:
+   nothing happens until it is subscribed (`subscribe`, `async` pipe, or
+   `firstValueFrom`). `loginWithRedirect()` and `logout()` start as soon as they
+   are called, but subscribe to them too — otherwise a failure becomes an
+   unhandled promise rejection.
 9. **Use v2 option shapes.** `authorizationParams.{redirect_uri, audience, scope}`
    (not top-level `redirectUri` / `audience`), `logout({ logoutParams: { returnTo } })`
    (not `logout({ returnTo })`), and `cacheMode: 'off'` (not `ignoreCache`). See
@@ -128,7 +136,7 @@ export const routes: Routes = [
     on refresh in Safari or Brave, prefer `useRefreshTokens: true` (FAQ #1).
 11. **Handle token errors by type.** On `error$`, a `login_required` error means
     call `loginWithRedirect`; `NetworkError` and `TimeoutError` are not a lost
-    session, so show an offline message instead (EXAMPLES → *Handling errors*).
+    session, so show an offline message instead (EXAMPLES → _Handling errors_).
     Call `loginWithPopup` / `getAccessTokenWithPopup` only from a click handler —
     browsers block popups that aren't opened by a user gesture.
 12. **The SDK is browser-only.** It reads `window` and `sessionStorage` during
@@ -137,21 +145,22 @@ export const routes: Routes = [
     (FAQ #7).
 13. **`connectAccountWithRedirect` is Token Vault Connected Accounts, not account
     linking.** Its options are `connection`, `scopes`, and snake_case
-    `authorization_params` (EXAMPLES → *Connect Accounts for using Token Vault*).
+    `authorization_params` (EXAMPLES → _Connect Accounts for using Token Vault_).
 
 ## Features
 
-Each link goes to the matching EXAMPLES.md section.
+Enterprise Connect has its own guide, shipped with the package. The other links
+go to the matching EXAMPLES.md section.
 
-| Feature | Section |
-|---------|---------|
-| Organizations and invitations | [Organizations](https://github.com/auth0/auth0-angular/blob/main/EXAMPLES.md#organizations) |
-| MFA (enroll, challenge, verify) | [Multi-Factor Authentication (MFA)](https://github.com/auth0/auth0-angular/blob/main/EXAMPLES.md#multi-factor-authentication-mfa) |
-| Step-up authentication | [Step-Up Authentication](https://github.com/auth0/auth0-angular/blob/main/EXAMPLES.md#step-up-authentication) |
-| Passkeys | [Passkeys](https://github.com/auth0/auth0-angular/blob/main/EXAMPLES.md#passkeys) |
-| My Account API | [MyAccount API](https://github.com/auth0/auth0-angular/blob/main/EXAMPLES.md#myaccount-api) |
-| Token Vault connected accounts | [Connect Accounts for using Token Vault](https://github.com/auth0/auth0-angular/blob/main/EXAMPLES.md#connect-accounts-for-using-token-vault) |
-| Enterprise Connect | [Enterprise Connect](https://github.com/auth0/auth0-angular/blob/main/EXAMPLES.md#enterprise-connect) |
-| DPoP | [Device-bound tokens with DPoP](https://github.com/auth0/auth0-angular/blob/main/EXAMPLES.md#device-bound-tokens-with-dpop) |
-| Custom token exchange | [Custom token exchange](https://github.com/auth0/auth0-angular/blob/main/EXAMPLES.md#custom-token-exchange) |
-| Native to Web SSO | [Native to Web SSO](https://github.com/auth0/auth0-angular/blob/main/EXAMPLES.md#native-to-web-sso) |
+| Feature                         | Guide                                                                                                                                         |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Organizations and invitations   | [Organizations](https://github.com/auth0/auth0-angular/blob/main/EXAMPLES.md#organizations)                                                   |
+| MFA (enroll, challenge, verify) | [Multi-Factor Authentication (MFA)](https://github.com/auth0/auth0-angular/blob/main/EXAMPLES.md#multi-factor-authentication-mfa)             |
+| Step-up authentication          | [Step-Up Authentication](https://github.com/auth0/auth0-angular/blob/main/EXAMPLES.md#step-up-authentication)                                 |
+| Passkeys                        | [Passkeys](https://github.com/auth0/auth0-angular/blob/main/EXAMPLES.md#passkeys)                                                             |
+| My Account API                  | [MyAccount API](https://github.com/auth0/auth0-angular/blob/main/EXAMPLES.md#myaccount-api)                                                   |
+| Token Vault connected accounts  | [Connect Accounts for using Token Vault](https://github.com/auth0/auth0-angular/blob/main/EXAMPLES.md#connect-accounts-for-using-token-vault) |
+| Enterprise Connect              | [enterprise-connect/SKILL.md](./enterprise-connect/SKILL.md)                                                                                  |
+| DPoP                            | [Device-bound tokens with DPoP](https://github.com/auth0/auth0-angular/blob/main/EXAMPLES.md#device-bound-tokens-with-dpop)                   |
+| Custom token exchange           | [Custom token exchange](https://github.com/auth0/auth0-angular/blob/main/EXAMPLES.md#custom-token-exchange)                                   |
+| Native to Web SSO               | [Native to Web SSO](https://github.com/auth0/auth0-angular/blob/main/EXAMPLES.md#native-to-web-sso)                                           |
