@@ -27,7 +27,7 @@
     "@openai/codex": "^0.174.0",
     "@openai/codex-sdk": "^0.174.0",
     "ai": "^7.1.1",
-    "braintrust": "^3.44.0",
+    "braintrust": "^4.0.0",
     "commander": "^15.1.0",
     "dotenv": "^18.0.10",
     "p-limit": "^7.3.3"
