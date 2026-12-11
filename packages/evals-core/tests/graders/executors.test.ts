@@ -884,6 +884,28 @@ describe('buildJudgeEvidence', () => {
     const def = makeDef({ kind: 'judge', question: 'Is this correct?' });
     expect(buildJudgeEvidence(def, { files: {}, agentText: '' })).toEqual({ text: '', files: [] });
   });
+
+  it('masks credential values in the agent reply, leaving the marker in place', () => {
+    const def = makeDef({ kind: 'judge', question: 'Is this correct?', source: 'response' });
+    const agentText = 'Done. Set AUTH0_CLIENT_SECRET=fixture_not_a_real_secret_abcdef0123456789 in .env.local.';
+    const { text } = buildJudgeEvidence(def, { files, agentText })!;
+    expect(text).not.toContain('fixture_not_a_real_secret_abcdef0123456789');
+    expect(text).toContain('// AGENT REPLY:\nDone. Set AUTH0_CLIENT_SECRET=[REDACTED SECRET] in .env.local.');
+  });
+
+  it('builds the same reply text when it is already masked, so a regrade keeps its hash', () => {
+    const def = makeDef({ kind: 'judge', question: 'Is this correct?', source: 'response' });
+    const agentText = 'Set AUTH0_CLIENT_SECRET=fixture_not_a_real_secret_abcdef0123456789.';
+    const once = buildJudgeEvidence(def, { files, agentText })!.text;
+    const masked = once.replace('// AGENT REPLY:\n', '');
+    expect(buildJudgeEvidence(def, { files, agentText: masked })!.text).toBe(once);
+  });
+
+  it('leaves a reply with no credentials unchanged', () => {
+    const def = makeDef({ kind: 'judge', question: 'Is this correct?', source: 'response' });
+    const agentText = 'Added the Transfer Funds page; `npm run build` passes.';
+    expect(buildJudgeEvidence(def, { files, agentText })!.text).toBe(`// AGENT REPLY:\n${agentText}`);
+  });
 });
 
 // ── compile ───────────────────────────────────────────────────────────────────

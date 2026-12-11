@@ -294,7 +294,8 @@ export function buildJudgeEvidence(
 
   // For MCP-only evals the agent never writes files — include the agent's final
   // reply only when the grader explicitly opts in via source: 'response' | 'both'.
-  const agentReplyText = includeAgentReply ? `// AGENT REPLY:\n${ctx.agentText}` : '';
+  // The reply is sent to the judge model, so credential values are masked like trace lines.
+  const agentReplyText = includeAgentReply ? `// AGENT REPLY:\n${redactSecrets(ctx.agentText)}` : '';
 
   const parts = def.traceFirst === true ? [traceText, fileText, agentReplyText] : [fileText, traceText, agentReplyText];
   const text = parts.filter((s) => s.length > 0).join('\n\n');
