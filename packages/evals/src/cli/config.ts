@@ -6,6 +6,7 @@
  */
 
 import { Command } from 'commander';
+import type { SplitSelector } from '@a0/evals-core';
 import {
   DEFAULT_MODEL,
   KNOWN_TOOLS,
@@ -25,6 +26,7 @@ import {
   validateAgentType,
   validatePhase,
   validatePhaseOptions,
+  validateSplit,
   validateJudges,
   validateJudgeOptions,
   type JudgesMode,
@@ -75,6 +77,13 @@ export interface RunConfig {
    * "filter to this" from "not given".
    */
   gradeFilters: GradeFilters;
+  /**
+   * Which side of the tuning / held-out split to run (`--split`). Defaults to `tuning`.
+   * Ignored by `--phase grade`, which grades every artefact it is given.
+   */
+  split: SplitSelector;
+  /** `true` when `--split` was passed explicitly, rather than defaulted. */
+  splitFromCli: boolean;
   /** `false` when `--no-security-judge` is passed: agent runs skip the security judge. */
   securityJudge: boolean;
   /**
@@ -190,7 +199,11 @@ export function parseRunConfig(argv: string[], options: ParseRunConfigOptions = 
       (v, prev: string[]) => [...prev, v],
       [] as string[],
     )
-    .option('--artifact-dir <dir>', 'Directory where run artefacts are written (agent phase) or read (grade phase)');
+    .option('--artifact-dir <dir>', 'Directory where run artefacts are written (agent phase) or read (grade phase)')
+    .option(
+      '--split <split>',
+      'Tuning / held-out split: tuning (default) | heldout | all. Needs splitsFile in eval.config.js. Ignored by --phase grade.',
+    );
 
   program.parse(argv);
   const opts = program.opts();
@@ -213,6 +226,7 @@ export function parseRunConfig(argv: string[], options: ParseRunConfigOptions = 
   const previousResults = opts.previousResults as string[];
   validateJudgeOptions(phase, judges, previousResults, opts.judges !== undefined);
   const fromCli = (key: string): boolean => program.getOptionValueSource(key) === 'cli';
+  const split = validateSplit(opts.split as string | undefined);
   const gradeFilters: GradeFilters = {
     ...(fromCli('model') ? { models } : {}),
     ...(fromCli('mode') ? { modes } : {}),
@@ -236,6 +250,8 @@ export function parseRunConfig(argv: string[], options: ParseRunConfigOptions = 
     phase,
     artifactDir,
     gradeFilters,
+    split,
+    splitFromCli: fromCli('split'),
     securityJudge: opts.securityJudge as boolean,
     judges,
     previousResults,

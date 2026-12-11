@@ -422,6 +422,47 @@ describe('runJobInDocker — results parsing', () => {
     rmSync(workspace, { recursive: true, force: true });
   });
 
+  it.each(['tuning', 'heldout'] as const)(
+    'forwards the host split %s so a stale image cannot relabel the eval',
+    async (split) => {
+      const runJobInDocker = await getRunJobInDocker();
+      const workspace = mkdtempSync(join(tmpdir(), 'docker-split-'));
+
+      mockExecFileSync.mockReturnValue('');
+
+      let capturedArgs: string[] = [];
+      mockSpawn.mockImplementation((_cmd: string, args: string[]) => {
+        capturedArgs = args;
+        writeFileSync(join(workspace, '.eval-results.json'), JSON.stringify({ ok: true }));
+        return makeCloseEmitter();
+      });
+
+      await runJobInDocker({ ...makeOptions(workspace), split });
+
+      expect(extractEnvPairs(capturedArgs)).toContain(`EVALS_SPLIT=${split}`);
+      rmSync(workspace, { recursive: true, force: true });
+    },
+  );
+
+  it('does not forward EVALS_SPLIT when the eval has no split', async () => {
+    const runJobInDocker = await getRunJobInDocker();
+    const workspace = mkdtempSync(join(tmpdir(), 'docker-split-'));
+
+    mockExecFileSync.mockReturnValue('');
+
+    let capturedArgs: string[] = [];
+    mockSpawn.mockImplementation((_cmd: string, args: string[]) => {
+      capturedArgs = args;
+      writeFileSync(join(workspace, '.eval-results.json'), JSON.stringify({ ok: true }));
+      return makeCloseEmitter();
+    });
+
+    await runJobInDocker(makeOptions(workspace));
+
+    expect(extractEnvPairs(capturedArgs).some((e) => e.startsWith('EVALS_SPLIT='))).toBe(false);
+    rmSync(workspace, { recursive: true, force: true });
+  });
+
   it('does not forward EVALS_RECOMMENDATIONS_ENABLED when recommendationsEnabled is omitted', async () => {
     const runJobInDocker = await getRunJobInDocker();
     const workspace = mkdtempSync(join(tmpdir(), 'docker-recs-'));

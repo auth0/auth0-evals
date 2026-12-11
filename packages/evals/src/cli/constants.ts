@@ -60,6 +60,12 @@ export const SANDBOX_RECOMMENDATIONS_ENABLED_ENV = 'EVALS_RECOMMENDATIONS_ENABLE
 export const SANDBOX_SECURITY_JUDGE_ENABLED_ENV = 'EVALS_SECURITY_JUDGE_ENABLED';
 
 /**
+ * Carries the host's split label for the eval ('tuning' | 'heldout') into the container. The image's
+ * `eval-splits.json` is copied at build time, so a reused image can hold an older assignment.
+ */
+export const SANDBOX_SPLIT_ENV = 'EVALS_SPLIT';
+
+/**
  * Parses the `--tools` flag value into a sorted, deduplicated, lowercase array.
  *
  * Supports both bare comma-separated values (`skills,mcp`) and the brace-wrapped

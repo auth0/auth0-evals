@@ -442,6 +442,30 @@ describe('parseRunConfig — grade filters', () => {
   });
 });
 
+// ── --split ──────────────────────────────────────────────────────────────────
+
+describe('parseRunConfig — --split', () => {
+  it('defaults to tuning, not from the CLI', () => {
+    const cfg = parse('--eval', VALID_EVAL_ID);
+    expect(cfg.split).toBe('tuning');
+    expect(cfg.splitFromCli).toBe(false);
+  });
+
+  it('accepts --split heldout and records that it came from the CLI', () => {
+    const cfg = parse('--split', 'heldout');
+    expect(cfg.split).toBe('heldout');
+    expect(cfg.splitFromCli).toBe(true);
+  });
+
+  it('accepts --split all', () => {
+    expect(parse('--split', 'all').split).toBe('all');
+  });
+
+  it('rejects an unknown split', () => {
+    expect(() => parse('--split', 'train')).toThrow('process.exit(1)');
+  });
+});
+
 // ── --judges / --previous-results ────────────────────────────────────────────
 
 describe('parseRunConfig — --judges and --previous-results', () => {
