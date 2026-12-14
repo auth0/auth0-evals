@@ -41,6 +41,8 @@ export interface ArtifactManifest {
   mode: 'baseline' | 'agent';
   tools: string[];
   agentType?: AgentType;
+  /** Commit of the remote skills repo the run used; absent without skills or when unreadable. */
+  skillsCommit?: string;
   /** ISO-8601 creation time. */
   createdAt: string;
   /** Agent kind only: workspace files snapshotted under `workspace/`, as returned by `listGradingFiles`. */
@@ -84,6 +86,8 @@ interface WriteBase {
   model: string;
   tools: string[];
   agentType?: AgentType;
+  /** Commit of the remote skills repo the run used. */
+  skillsCommit?: string;
   /** Override for the manifest timestamp (defaults to now). */
   createdAt?: Date;
 }

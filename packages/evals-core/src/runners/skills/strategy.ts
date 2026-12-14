@@ -33,8 +33,11 @@ export async function copySkillsToWorkspace(
 
   const manager = getSkillsManager();
   const cloned = await manager.ensureAllCloned();
-  if (!cloned) {
-    logger.warn('[skills] Remote clone/pull failed — skills may resolve from stale or missing checkouts');
+  if (!cloned || manager.hasCloneFailure()) {
+    const message = 'Remote skills clone/pull failed — skills may resolve from stale or missing checkouts';
+    // In CI a stale or missing skills checkout would silently invalidate the run.
+    if (process.env.CI === 'true') throw new Error(`[skills] ${message}`);
+    logger.warn(`[skills] ${message}`);
   }
 
   for (const skill of evalDef.skills) {

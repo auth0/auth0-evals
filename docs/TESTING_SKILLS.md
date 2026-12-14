@@ -134,3 +134,5 @@ Directories are checked in order — put your custom path first if you want it t
 ## Offline / no remote
 
 If you have no remote repos configured (or all clones fail), the manager logs a warning and resolves skills from local directories only. No network calls are made unless `remoteRepos` is configured.
+
+**Pinning a commit.** Set `branch` to a full 40-character lowercase commit SHA to pin the skills to that commit. The manager then runs `git init`, `git fetch --depth 1 origin <sha>` and `git checkout FETCH_HEAD` instead of `git clone --branch`. The commit the run used (`git rev-parse HEAD` in the clone) is recorded as `skills_commit` in agent results and as `skillsCommit` in the artefact manifest. When `CI=true`, a failed clone or update (including a fall back to a stale checkout) fails the run instead of logging a warning.
