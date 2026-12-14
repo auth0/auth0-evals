@@ -75,6 +75,7 @@ import {
   maskWorkspaceSecrets,
   agentGraderDefs,
   activeGraders,
+  getSkillsManager,
 } from '@a0/evals-core';
 import type {
   EvalConfig,
@@ -215,6 +216,8 @@ interface AgentRunOutput {
   record: RunRecord;
   resolvedModel: string;
   compileResult: CompileResult | undefined;
+  /** Commit the skills came from for this run (skills tool only). */
+  skillsCommit?: string;
 }
 
 /**
@@ -259,7 +262,8 @@ async function executeAgentRun(
       ? runCompileCommand(workspace, evalDef.compileCommand, { setupCommand: evalDef.setupCommand })
       : undefined;
 
-  return { record, resolvedModel, compileResult };
+  const skillsCommit = tools.includes('skills') ? getSkillsManager().getSkillsCommit() : undefined;
+  return { record, resolvedModel, compileResult, ...(skillsCommit ? { skillsCommit } : {}) };
 }
 
 /**
@@ -445,7 +449,17 @@ async function gradeAgentRun(
 
   return redactKnownSecrets(
     {
-      ...serialiseAgent(evalDef, safeRecord, safeScored, graderResults, resolvedModel, 'agent', tools, recommendations),
+      ...serialiseAgent(
+        evalDef,
+        safeRecord,
+        safeScored,
+        graderResults,
+        resolvedModel,
+        'agent',
+        tools,
+        recommendations,
+        run.skillsCommit,
+      ),
       agent_type: agentType,
       ...skippedJudgesField(graderDefs, agentLevels, graderOptions),
     },
@@ -670,6 +684,7 @@ export async function runAgentPhaseJob(
           workspace,
           record: run.record,
           resolvedModel: run.resolvedModel,
+          ...(run.skillsCommit ? { skillsCommit: run.skillsCommit } : {}),
           compileResult: run.compileResult,
           skillFiles: resolveSkillFiles(evalDef, tools),
           ...(sealed ? { fixture: sealed.fixture } : {}),
@@ -752,7 +767,7 @@ export async function gradeArtifact(
     return await gradeAgentRun(
       evalDef,
       workspace,
-      { record, resolvedModel, compileResult },
+      { record, resolvedModel, compileResult, skillsCommit: artifact.manifest.skillsCommit },
       tools,
       apiKey,
       agentType,

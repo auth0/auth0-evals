@@ -30,6 +30,7 @@ import {
   logger,
   serialiseAgent,
   serialiseError,
+  getSkillsManager,
 } from '@a0/evals-core';
 import type { AgentType } from '@a0/evals-core';
 import { generateRunRecommendations } from '../recommendations/index.js';
@@ -122,6 +123,7 @@ async function main(): Promise<void> {
     const runner = getRunner(agentType);
     const preparedEval = tools.includes('skills') ? await runner.prepareSkills(evalDef, workspace) : evalDef;
     const { record, resolvedModel } = await runner.run({ evalDef: preparedEval, workspace, model, tools, apiKey });
+    const skillsCommit = tools.includes('skills') ? getSkillsManager().getSkillsCommit() : undefined;
 
     const compileResult =
       evalDef.compileCommand !== undefined
@@ -159,7 +161,17 @@ async function main(): Promise<void> {
     );
 
     const result = {
-      ...serialiseAgent(evalDef, record, scored, graderResults, resolvedModel, mode, tools, recommendations),
+      ...serialiseAgent(
+        evalDef,
+        record,
+        scored,
+        graderResults,
+        resolvedModel,
+        mode,
+        tools,
+        recommendations,
+        skillsCommit,
+      ),
       agent_type: agentType,
     };
 

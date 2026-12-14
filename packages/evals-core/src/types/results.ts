@@ -111,6 +111,8 @@ export interface AgentJobResult {
   agent_type?: AgentType;
   /** Tools that were enabled for this run (e.g. `["skills"]`). */
   tools: string[];
+  /** Commit the skills came from (`git rev-parse HEAD` of the first remote repo checkout, else the first local skills dir when it is a git checkout); absent otherwise. */
+  skills_commit?: string;
   /** Opaque session identifier for correlation. */
   session_id: string;
   /** Terminal status of the agent loop. */

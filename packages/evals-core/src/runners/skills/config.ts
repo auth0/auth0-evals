@@ -38,6 +38,35 @@ export class SkillsManager {
   }
 
   /**
+   * Commit the skills came from: `git rev-parse HEAD` in the first remote repo's clone directory
+   * when a remote repo is configured, otherwise in the first local dir when it is a git checkout.
+   * Returns undefined when neither applies or git cannot read it. Read-only; never throws.
+   */
+  getSkillsCommit(): string | undefined {
+    const repo = this.remoteRepos[0];
+    if (repo) return SkillsManager.readHeadCommit(this.getRepoCloneDir(repo));
+    const dir = this.localDirs[0];
+    if (dir && existsSync(join(dir, '.git'))) return SkillsManager.readHeadCommit(dir);
+    return undefined;
+  }
+
+  private static readHeadCommit(cwd: string): string | undefined {
+    try {
+      const out = execFileSync('git', ['rev-parse', 'HEAD'], {
+        stdio: 'pipe',
+        timeout: SkillsManager.GIT_TIMEOUT_MS,
+        cwd,
+      });
+      const sha = String(out ?? '')
+        .trim()
+        .toLowerCase();
+      return /^[0-9a-f]{40}$/.test(sha) ? sha : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
    * Resolve a skill name to its directory path.
    * Checks local dirs first, then remote repo skill bases — all in config order.
    * Returns null if the skill is not found.
