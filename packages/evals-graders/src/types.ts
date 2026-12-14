@@ -56,6 +56,8 @@ export interface GraderResult {
 export interface GraderDef {
   kind: string;
   name: string;
+  /** Grader runs only when every listed tool is in the run's tools; otherwise it is listed in `skipped_graders`. */
+  requiresTools?: string[];
   needle?: string;
   pattern?: string;
   question?: string;

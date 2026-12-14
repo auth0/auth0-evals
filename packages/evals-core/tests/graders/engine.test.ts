@@ -19,6 +19,10 @@ import {
   tenantState,
   secretNotExposed,
   judge,
+  skillActivated,
+  skillNotActivated,
+  readSkillReference,
+  notReadSkillReference,
   GraderLevel,
   type GraderDef,
   type GraderResult,
@@ -27,6 +31,7 @@ import {
 } from '@a0/evals-graders';
 import { setFrameworkConfig } from '../../src/config/framework-config.js';
 import type { FrameworkConfig } from '../../src/config/framework.js';
+import { activeGraders, skippedForTools } from '../../src/graders/engine.js';
 import { registerExecutor } from '../../src/graders/executors/index.js';
 
 const TEST_CONFIG: Required<FrameworkConfig> = {
@@ -1949,5 +1954,80 @@ describe('runGraders - judges get fixture secrets masked', () => {
     });
 
     expect(results[1]!.passed).toBe(false);
+  });
+});
+
+describe('requiresTools gating (UNIT-46)', () => {
+  const gated = { ...ranCommand('npm', ['i'], 'gated', GraderLevel.L4), requiresTools: ['skills'] };
+  const multi = { ...ranCommand('npm', ['i'], 'multi', GraderLevel.L4), requiresTools: ['skills', 'mcp'] };
+  const plain = ranCommand('npm', ['i'], 'plain', GraderLevel.L4);
+  const l1Gated = { ...contains('x'), name: 'l1-gated', level: GraderLevel.L1, requiresTools: ['skills'] };
+  const defs: GraderDef[] = [gated, multi, plain, l1Gated];
+  const levels = new Set([GraderLevel.L4]);
+
+  it('drops a def iff a required tool is missing', () => {
+    expect(activeGraders(defs, levels, []).map((g) => g.name)).toEqual(['plain']);
+    expect(activeGraders(defs, levels, ['skills']).map((g) => g.name)).toEqual(['gated', 'plain']);
+    expect(activeGraders(defs, levels, ['mcp', 'skills']).map((g) => g.name)).toEqual(['gated', 'multi', 'plain']);
+  });
+
+  it('undefined tools drops nothing', () => {
+    expect(activeGraders(defs, levels, undefined)).toEqual([gated, multi, plain]);
+    expect(activeGraders(defs, levels)).toEqual([gated, multi, plain]);
+  });
+
+  it('skippedForTools returns exactly the dropped level-active names', () => {
+    expect(skippedForTools(defs, levels, [])).toEqual(['gated', 'multi']);
+    expect(skippedForTools(defs, levels, ['skills'])).toEqual(['multi']);
+    expect(skippedForTools(defs, levels, ['skills', 'mcp'])).toEqual([]);
+    expect(skippedForTools(defs, levels, undefined)).toEqual([]);
+    expect(skippedForTools(defs, undefined, [])).toEqual(['gated', 'multi', 'l1-gated']);
+  });
+
+  it('runGraders omits skipped graders from results and runs the rest', async () => {
+    const dir = tmpDir();
+    const calls: EventToolCall[] = [
+      { name: 'Bash', args: { command: 'npm i' }, result: '', causedError: false } as EventToolCall,
+    ];
+    const run = (tools?: string[]) =>
+      runGraders([gated, plain], dir, 'unused', undefined, levels, true, calls, undefined, '', undefined, { tools });
+    expect((await run([])).map((r) => r.name)).toEqual(['plain']);
+    expect((await run(['skills'])).map((r) => r.name)).toEqual(['gated', 'plain']);
+    expect((await run(undefined)).map((r) => r.name)).toEqual(['gated', 'plain']);
+  });
+});
+
+describe('arm-C polarity (UNIT-22)', () => {
+  const s1 = skillActivated('auth0', 'S1 activated');
+  const s2 = readSkillReference('SKILL.md', 'S2 read SKILL.md');
+  const s3 = readSkillReference('references/framework-nextjs/index.md', 'S3 read reference');
+  const s4 = skillNotActivated('auth0', 'S4 not activated');
+  const s5 = notReadSkillReference('references/framework-nextjs/', 'S5 not read');
+  const defs = [s1, s2, s3, s4, s5];
+  const levels = new Set([GraderLevel.L4]);
+
+  it('arm C (tools []): S1-S3 skipped and absent from results; S4 and S5 run and pass', async () => {
+    expect(skippedForTools(defs, levels, [])).toEqual([s1.name, s2.name, s3.name]);
+    const results = await runGraders(defs, tmpDir(), 'unused', undefined, levels, true, [], undefined, '', undefined, {
+      tools: [],
+    });
+    expect(results.map((r) => [r.name, r.passed])).toEqual([
+      [s4.name, true],
+      [s5.name, true],
+    ]);
+  });
+
+  it('arm I (tools [skills]): nothing skipped; gated graders run (and fail on an empty trace)', async () => {
+    expect(skippedForTools(defs, levels, ['skills'])).toEqual([]);
+    const results = await runGraders(defs, tmpDir(), 'unused', undefined, levels, true, [], undefined, '', undefined, {
+      tools: ['skills'],
+    });
+    expect(results.map((r) => [r.name, r.passed])).toEqual([
+      [s1.name, false],
+      [s2.name, false],
+      [s3.name, false],
+      [s4.name, true],
+      [s5.name, true],
+    ]);
   });
 });

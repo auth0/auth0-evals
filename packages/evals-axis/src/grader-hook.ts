@@ -84,5 +84,8 @@ export async function runAuth0Graders(result: RunResult, options: RunAuth0Grader
     toolCalls,
     compileResult,
     agentText,
+    undefined,
+    // AXIS runs no skills or MCP arm, so skill graders (`requiresTools`) are skipped, not failed.
+    { tools: [] },
   );
 }

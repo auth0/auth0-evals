@@ -143,6 +143,8 @@ export interface AgentJobResult {
   graders: GraderSummary[];
   /** Number of judge graders not run because judges were skipped, e.g. `--judges none`; absent when none were skipped. */
   skipped_judges?: number;
+  /** Names of graders not run because their `requiresTools` are not in the run's tools; absent when none were skipped. */
+  skipped_graders?: string[];
   /** Chronological list of tool calls made during the session. */
   session_trace: TraceStep[];
   /** Per-turn token and latency metrics. */

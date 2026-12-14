@@ -123,3 +123,12 @@ describe('mutator specifics', () => {
     }
   });
 });
+
+describe('requiresTools on skill primitives (UNIT-22)', () => {
+  it('gates only skillActivated and readSkillReference on the skills tool', () => {
+    expect(skillActivated().requiresTools).toEqual(['skills']);
+    expect(readSkillReference('references/x/index.md').requiresTools).toEqual(['skills']);
+    expect(skillNotActivated().requiresTools).toBeUndefined();
+    expect(notReadSkillReference('references/x/index.md').requiresTools).toBeUndefined();
+  });
+});

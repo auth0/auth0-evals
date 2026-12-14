@@ -30,6 +30,7 @@ import {
   logger,
   serialiseAgent,
   serialiseError,
+  skippedForTools,
 } from '@a0/evals-core';
 import type { AgentType } from '@a0/evals-core';
 import { generateRunRecommendations } from '../recommendations/index.js';
@@ -130,6 +131,8 @@ async function main(): Promise<void> {
 
     let graderResults: Awaited<ReturnType<typeof runGraders>> = [];
     const graderDefs = agentGraderDefs(evalDef);
+    const sandboxLevels = tools.includes('mcp') ? AGENT_MCP_LEVELS : AGENT_LEVELS;
+    const skippedGraders = skippedForTools(graderDefs, sandboxLevels, tools);
     if (graderDefs.length > 0) {
       const agentLevels = tools.includes('mcp') ? AGENT_MCP_LEVELS : AGENT_LEVELS;
       graderResults = await runGraders(
@@ -142,6 +145,8 @@ async function main(): Promise<void> {
         record.toolCalls,
         compileResult,
         record.finalSummary,
+        undefined,
+        { tools },
       );
     }
 
@@ -161,6 +166,7 @@ async function main(): Promise<void> {
     const result = {
       ...serialiseAgent(evalDef, record, scored, graderResults, resolvedModel, mode, tools, recommendations),
       agent_type: agentType,
+      ...(skippedGraders.length > 0 ? { skipped_graders: skippedGraders } : {}),
     };
 
     // Write results atomically: write to .tmp then rename so the host never sees a partial file

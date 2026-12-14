@@ -196,6 +196,7 @@ export async function replayScript(
       compileResult,
       '',
       session.gradingInput(),
+      { tools: [] },
     );
     // Grader details can quote command output (the compile grader does), and the caller prints them.
     const masked = results.map((r) => ({ ...r, detail: redactSecrets(redactKnownSecrets(r.detail, secrets)) }));

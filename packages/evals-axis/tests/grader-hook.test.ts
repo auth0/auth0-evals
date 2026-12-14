@@ -148,6 +148,8 @@ describe('runAuth0Graders', () => {
       [MOCK_TOOL_CALL],
       undefined,
       undefined,
+      undefined,
+      { tools: [] },
     );
     expect(results).toEqual([graderResult]);
   });
@@ -181,6 +183,8 @@ describe('runAuth0Graders', () => {
       expect.anything(),
       undefined,
       undefined,
+      undefined,
+      { tools: [] },
     );
   });
 
@@ -253,6 +257,8 @@ describe('runAuth0Graders', () => {
       expect.anything(),
       undefined,
       'Here is your integration: useAuth0() is the hook you need.',
+      undefined,
+      { tools: [] },
     );
   });
 
@@ -279,6 +285,8 @@ describe('runAuth0Graders', () => {
       expect.anything(),
       compileResult,
       undefined,
+      undefined,
+      { tools: [] },
     );
   });
 });
