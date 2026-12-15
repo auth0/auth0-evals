@@ -23,6 +23,6 @@
     "express-rate-limit": "^8.7.5"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11"
+    "@types/node": "^26.6.12"
   }
 }
