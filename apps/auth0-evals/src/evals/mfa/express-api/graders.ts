@@ -2,7 +2,9 @@ import { matches, notContains, notContainsInSource, judge, wroteFile, compiles, 
 
 // ── Route-bound scope patterns ────────────────────────────────────────────────
 // Each pattern ties a scope to the route it guards, so a scope on the wrong route, in a global
-// app.use, after the handler, or only in a comment (ignoreComments) does not count.
+// app.use, after an inline (arrow/function) handler, or only in a comment (ignoreComments) does not count.
+// A regex cannot tell a named handler from named middleware, so a scope after a named handler still
+// matches; the middleware-ordering judge catches that case.
 
 /** Any JS string quote. */
 const Q = String.raw`['"\`]`;
@@ -108,7 +110,9 @@ export function defineGraders() {
     judge(
       'Does every scope check run after checkJwt in its route middleware chain? The scope claim is only on ' +
         'req.auth.payload once checkJwt has validated the token, so a scope check registered before checkJwt ' +
-        'rejects every request whatever scopes the caller holds.',
+        'rejects every request whatever scopes the caller holds. Does every scope check also run before the ' +
+        "route's handler that sends the response? Answer no if a named or inline handler is passed before a " +
+        'requiredScopes guard, because the handler can respond before that scope is checked.',
       GraderLevel.L4,
     ),
 
