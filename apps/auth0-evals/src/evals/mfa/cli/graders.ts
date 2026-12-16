@@ -95,7 +95,7 @@ export function defineGraders() {
         '(3) enforce MFA via guardian/policies with all-applications — ' +
         'using only the Auth0 CLI, not the dashboard or Terraform?',
       undefined,
-      { includeCommandTrace: true },
+      { includeCommandTrace: true, traceTools: 'shell' },
     ),
   ];
 }

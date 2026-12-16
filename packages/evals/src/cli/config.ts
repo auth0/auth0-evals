@@ -25,6 +25,9 @@ import {
   validateAgentType,
   validatePhase,
   validatePhaseOptions,
+  validateJudges,
+  validateJudgeOptions,
+  type JudgesMode,
 } from './validators.js';
 
 /** Validated, fully-resolved configuration derived from the CLI flags. */
@@ -72,7 +75,18 @@ export interface RunConfig {
    * "filter to this" from "not given".
    */
   gradeFilters: GradeFilters;
+  /** `false` when `--no-security-judge` is passed: agent runs skip the security judge. */
+  securityJudge: boolean;
+  /**
+   * `--phase grade` only: `all` runs every LLM judge (default), `changed` reuses the stored
+   * verdict of any judge whose input is unchanged since `previousResults`, `none` skips judges.
+   */
+  judges: JudgesMode;
+  /** Results JSON files (`--previous-results`, repeatable) that `--judges changed` reuses verdicts from. */
+  previousResults: string[];
 }
+
+export type { JudgesMode };
 
 /** Artefact filters for `--phase grade`; an absent field means "do not filter on it". */
 export interface GradeFilters {
@@ -165,6 +179,17 @@ export function parseRunConfig(argv: string[], options: ParseRunConfigOptions = 
       '--phase <phase>',
       'Run phase: agent (run model, write artefact) | grade (grade stored artefacts) | all (default). agent/grade require --artifact-dir and --dangerously-skip-sandbox.',
     )
+    .option('--no-security-judge', 'Skip the security judge on agent runs')
+    .option(
+      '--judges <mode>',
+      'Grade phase only: all (default, run every judge) | changed (reuse verdicts whose input is unchanged; needs --previous-results) | none (skip judges)',
+    )
+    .option(
+      '--previous-results <file>',
+      'Grade phase only: results JSON from an earlier run to reuse judge verdicts from (repeatable, with --judges changed)',
+      (v, prev: string[]) => [...prev, v],
+      [] as string[],
+    )
     .option('--artifact-dir <dir>', 'Directory where run artefacts are written (agent phase) or read (grade phase)');
 
   program.parse(argv);
@@ -184,6 +209,9 @@ export function parseRunConfig(argv: string[], options: ParseRunConfigOptions = 
   const artifactDir = opts.artifactDir as string | undefined;
   const sandbox = !(opts.dangerouslySkipSandbox as boolean);
   validatePhaseOptions(phase, artifactDir, sandbox, opts.output as string | undefined);
+  const judges = validateJudges(opts.judges as string | undefined);
+  const previousResults = opts.previousResults as string[];
+  validateJudgeOptions(phase, judges, previousResults, opts.judges !== undefined);
   const fromCli = (key: string): boolean => program.getOptionValueSource(key) === 'cli';
   const gradeFilters: GradeFilters = {
     ...(fromCli('model') ? { models } : {}),
@@ -208,5 +236,8 @@ export function parseRunConfig(argv: string[], options: ParseRunConfigOptions = 
     phase,
     artifactDir,
     gradeFilters,
+    securityJudge: opts.securityJudge as boolean,
+    judges,
+    previousResults,
   };
 }

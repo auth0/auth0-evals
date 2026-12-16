@@ -1,6 +1,6 @@
 {
   "name": "auth0-evals",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "type": "module",
   "scripts": {
     "build": "tsc",
@@ -19,10 +19,10 @@
     "@a0/evals-axis": "*",
     "@a0/evals-graders": "*",
     "@a0/evals-reporter": "*",
-    "commander": "^15.0.0",
-    "express-rate-limit": "^8.7.0"
+    "commander": "^15.1.0",
+    "express-rate-limit": "^8.7.5"
   },
   "devDependencies": {
-    "@types/node": "^26.6.2"
+    "@types/node": "^26.6.11"
   }
 }

@@ -27,7 +27,7 @@ export const DEFAULT_FRAMEWORK_CONFIG: Required<FrameworkConfig> = {
   judge: {
     model: '',
     maxTokens: JUDGE_DEFAULT_MAX_TOKENS,
-    maxCodeChars: 32_768,
+    maxCodeChars: 65_536,
     concurrency: 1,
   },
 
@@ -57,6 +57,10 @@ export const DEFAULT_FRAMEWORK_CONFIG: Required<FrameworkConfig> = {
   sandbox: {},
 
   recommendations: {
+    enabled: true,
+  },
+
+  securityJudge: {
     enabled: true,
   },
 

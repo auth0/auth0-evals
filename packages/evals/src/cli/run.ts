@@ -22,15 +22,18 @@
  *                 agent: run the model and write a self-contained run artefact (no grader files needed).
  *                 grade: grade stored artefacts (graders + scoring + recommendations) and emit results.
  *                 agent/grade require --artifact-dir and --dangerously-skip-sandbox.
+ *   --judges      Grade phase only: all (default) | changed | none. `changed` reuses the stored verdict of
+ *                 every judge whose input hash appears in --previous-results; `none` skips judges.
+ *   --previous-results Results JSON(s) to reuse judge verdicts from (repeatable; required by --judges changed).
  *   --artifact-dir     Directory run artefacts are written to (agent) or read from (grade).
  *                      Artefacts hold unredacted traces and agent-written files: treat as sensitive.
  *                      Fixture evals are the exception, because known secrets are masked before
  *                      writing (see sealFixtureRun).
  */
 
-import { rmSync } from 'node:fs';
+import { existsSync, rmSync, statSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { join, dirname } from 'node:path';
+import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pLimit from 'p-limit';
 import { config as loadDotenv } from 'dotenv';
@@ -70,10 +73,13 @@ import {
   sealFixtureData,
   fixtureGradingFromArtifact,
   maskWorkspaceSecrets,
+  agentGraderDefs,
+  activeGraders,
 } from '@a0/evals-core';
 import type {
   EvalConfig,
   EvalDefinition,
+  GraderDef,
   JobResult,
   AgentType,
   Mode,
@@ -85,13 +91,16 @@ import type {
   VerifierCredentials,
   FixtureSession,
   FixtureArtifactData,
+  GraderSummary,
+  JudgeVerdicts,
+  RunGradersOptions,
 } from '@a0/evals-core';
 
 import { parseRunConfig, extractConfigPath } from './config.js';
-import type { GradeFilters } from './config.js';
+import type { GradeFilters, JudgesMode } from './config.js';
 import { spawnEval, mergeIntoOutput } from './subprocess-runner.js';
 import { DEFAULT_AGENT_TYPE } from './constants.js';
-import { resolveOutputPath, mergeResults, loadResults, saveResults } from '../persistence/index.js';
+import { resolveOutputPath, mergeResults, loadResults, saveResults, loadJudgeVerdicts } from '../persistence/index.js';
 import { runBaseline } from '../runners/baseline.js';
 import { score } from '../scorer.js';
 import { ClaudeCodeRunner } from '../runners/claude-code/runner.js';
@@ -338,6 +347,31 @@ function sealFixtureRun(
   };
 }
 
+/** Judge handling for a grade phase run (`--judges`); absent means every judge runs. */
+export interface GradeJudgeSettings {
+  judges: JudgesMode;
+  /** Verdicts to reuse by input hash; set for `--judges changed`. */
+  previousJudges?: JudgeVerdicts;
+}
+
+/** The grader engine options for the judge settings, or `undefined` when every judge runs. */
+function graderOptionsFor(settings: GradeJudgeSettings | undefined): RunGradersOptions | undefined {
+  if (settings?.judges === 'none') return { skipJudges: true };
+  if (settings?.judges === 'changed' && settings.previousJudges) return { previousJudges: settings.previousJudges };
+  return undefined;
+}
+
+/** `{ skipped_judges }` when judges were skipped and at least one would have run at these levels. */
+function skippedJudgesField(
+  graders: GraderDef[],
+  levels: Parameters<typeof activeGraders>[1],
+  options: RunGradersOptions | undefined,
+): { skipped_judges?: number } {
+  if (!options?.skipJudges) return {};
+  const skipped = activeGraders(graders, levels).filter((g) => g.kind === 'judge').length;
+  return skipped > 0 ? { skipped_judges: skipped } : {};
+}
+
 /**
  * Grade half: graders, scoring, recommendations, serialisation. Reads the workspace only
  * through the file walkers, so it works on a restored artefact workspace as well. Must run
@@ -354,6 +388,7 @@ async function gradeAgentRun(
   agentType: AgentType,
   skillFiles?: ArtifactSkillFile[],
   fixtureGrading?: FixtureGrading,
+  judgeSettings?: GradeJudgeSettings,
 ): Promise<JobResult> {
   const { generateRunRecommendations } = await import('../recommendations/index.js');
   const { record, resolvedModel } = run;
@@ -363,10 +398,12 @@ async function gradeAgentRun(
   const compileResult = redactKnownSecrets(run.compileResult, fixtureGrading?.secrets ?? []);
 
   let graderResults: Awaited<ReturnType<typeof runGraders>> = [];
-  if (evalDef.graders.length > 0) {
-    const agentLevels = tools.includes('mcp') ? AGENT_MCP_LEVELS : AGENT_LEVELS;
+  const graderDefs = agentGraderDefs(evalDef);
+  const agentLevels = tools.includes('mcp') ? AGENT_MCP_LEVELS : AGENT_LEVELS;
+  const graderOptions = graderOptionsFor(judgeSettings);
+  if (graderDefs.length > 0) {
     graderResults = await runGraders(
-      evalDef.graders,
+      graderDefs,
       workspace,
       apiKey,
       undefined,
@@ -376,6 +413,7 @@ async function gradeAgentRun(
       compileResult,
       record.finalSummary,
       fixtureGrading,
+      graderOptions,
     );
   }
 
@@ -409,6 +447,7 @@ async function gradeAgentRun(
     {
       ...serialiseAgent(evalDef, safeRecord, safeScored, graderResults, resolvedModel, 'agent', tools, recommendations),
       agent_type: agentType,
+      ...skippedJudgesField(graderDefs, agentLevels, graderOptions),
     },
     knownSecrets,
   );
@@ -451,6 +490,7 @@ async function runAgentJob(
         ghToken: process.env.GH_TOKEN,
         passthroughEnv: getFrameworkConfig().sandbox.passthroughEnv,
         recommendationsEnabled: getFrameworkConfig().recommendations.enabled,
+        securityJudgeEnabled: getFrameworkConfig().securityJudge.enabled,
       });
     }
 
@@ -674,6 +714,7 @@ export async function gradeArtifact(
   evalsById: Map<string, EvalConfig>,
   apiKey: string,
   frameworkRoot: string,
+  judgeSettings?: GradeJudgeSettings,
 ): Promise<JobResult> {
   const { evalId, category, model, mode, tools } = artifact.manifest;
   const agentType = artifact.manifest.agentType ?? DEFAULT_AGENT_TYPE;
@@ -698,8 +739,12 @@ export async function gradeArtifact(
 
     if (artifact.kind === 'baseline') {
       const { result, responseText } = artifact.run;
-      const graderResults = await gradeText(evalDef, responseText, apiKey, BASELINE_LEVELS);
-      return serialiseBaseline(evalDef, result, graderResults, responseText);
+      const graderOptions = graderOptionsFor(judgeSettings);
+      const graderResults = await gradeText(evalDef, responseText, apiKey, BASELINE_LEVELS, graderOptions);
+      return {
+        ...serialiseBaseline(evalDef, result, graderResults, responseText),
+        ...skippedJudgesField(evalDef.graders, BASELINE_LEVELS, graderOptions),
+      };
     }
     const workspace = restoreArtifactWorkspace(artifact);
     const { record, resolvedModel, compileResult, skillFiles, fixture } = artifact.run;
@@ -713,6 +758,7 @@ export async function gradeArtifact(
       agentType,
       skillFiles,
       fixture ? fixtureGradingFromArtifact(fixture) : undefined,
+      judgeSettings,
     );
   } catch (e) {
     const errorMsg = String(e);
@@ -737,6 +783,31 @@ function printResult(r: JobResult): void {
         `(${(r.grader_pass_rate * 100).toFixed(0)}%)  $${r.cost_usd.toFixed(4)}`,
     );
   }
+}
+
+/**
+ * Logs how many judges the grade phase reused, ran, got no verdict from and skipped. A judge
+ * without `judge_input_hash` produced no verdict (an LLM or proxy error, a truncated or
+ * unparsable reply, missing judge config, or a trace-only judge with no trace), so it counts
+ * as errored: exactly the judges `--judges changed` re-runs.
+ */
+function printJudgeSummary(results: JobResult[]): void {
+  let reused = 0;
+  let judged = 0;
+  let errored = 0;
+  let skipped = 0;
+  for (const r of results) {
+    if (r.status === 'error') continue;
+    const graders: GraderSummary[] = 'graders' in r ? r.graders : [];
+    for (const g of graders) {
+      if (g.kind !== 'judge') continue;
+      if (g.judge_reused) reused++;
+      else if (!g.judge_input_hash) errored++;
+      else judged++;
+    }
+    skipped += r.skipped_judges ?? 0;
+  }
+  logger.info(`[Grade] judges: ${reused} reused, ${judged} judged, ${errored} errored, ${skipped} skipped`);
 }
 
 function printSummary(results: JobResult[], elapsed: number): void {
@@ -899,6 +970,7 @@ export async function runCli(): Promise<void> {
     knownModels: frameworkConfig.models.known,
     defaultModel: frameworkConfig.models.default,
   });
+  if (!config.securityJudge) frameworkConfig.securityJudge = { enabled: false };
   const {
     models,
     modes,
@@ -914,6 +986,8 @@ export async function runCli(): Promise<void> {
     phase,
     artifactDir,
     gradeFilters,
+    judges,
+    previousResults,
   } = config;
 
   // Validate required runtime fields
@@ -967,6 +1041,9 @@ export async function runCli(): Promise<void> {
   }
 
   if (phase === 'grade') {
+    // Relative to the framework root (the working directory), like --artifact-dir.
+    const previousPaths = previousResults.map((p) => resolve(frameworkRoot, p));
+    const previousJudges = judges === 'changed' ? loadPreviousJudges(previousPaths) : undefined;
     const outcome = await runGradePhase({
       registry,
       artifactDir: artifactDir!,
@@ -977,6 +1054,9 @@ export async function runCli(): Promise<void> {
       frameworkRoot,
       outputOverride,
       braintrust,
+      judges,
+      previousJudges,
+      previousResults: previousPaths,
     });
     if (outcome.failed) process.exit(1);
     return;
@@ -1172,6 +1252,30 @@ export async function runCli(): Promise<void> {
   }
 }
 
+/**
+ * Reads the verdicts `--judges changed` reuses, before anything is graded. Exits 1 when a
+ * file cannot be read (a misconfigured regrade would otherwise re-run, and pay for, every
+ * judge). Warns when the files hold no hashes or disagree about a hash.
+ */
+export function loadPreviousJudges(paths: string[]): JudgeVerdicts {
+  let loaded: ReturnType<typeof loadJudgeVerdicts>;
+  try {
+    loaded = loadJudgeVerdicts(paths);
+  } catch (e) {
+    logger.error(`Error: ${e instanceof Error ? e.message : String(e)}`);
+    process.exit(1);
+  }
+  if (loaded.hashed === 0) {
+    logger.warn('[Grade] previous results have no judge hashes (graded before hashing was added); all judges will run');
+  }
+  if (loaded.conflicts > 0) {
+    logger.warn(
+      `[Grade] ${loaded.conflicts} judge hash(es) have conflicting verdicts in the previous results; first verdict used`,
+    );
+  }
+  return loaded.verdicts;
+}
+
 /** Options for {@link runGradePhase}. */
 export interface GradePhaseOptions {
   /** Discovered evals (graders required); artefacts for other evals become error results. */
@@ -1186,6 +1290,12 @@ export interface GradePhaseOptions {
   frameworkRoot: string;
   outputOverride: string | undefined;
   braintrust: boolean;
+  /** `--judges` mode; defaults to `all`. */
+  judges?: JudgesMode;
+  /** Verdicts to reuse by judge input hash, for `judges: 'changed'`. */
+  previousJudges?: JudgeVerdicts;
+  /** Files `previousJudges` was read from; the phase refuses to write its output to one of them. */
+  previousResults?: string[];
 }
 
 /** What the grade phase produced; the CLI turns `failed` into the exit code. */
@@ -1325,6 +1435,14 @@ export async function runGradePhase(options: GradePhaseOptions): Promise<GradePh
   // Name the output like the `all` path would for the same flags: from an explicit --mode,
   // otherwise from the modes actually graded.
   const outputModes = filters.modes ?? modes;
+  // Resolved before grading so a bad --output fails before any judge is paid for.
+  const outputPath = resolveOutputPath(frameworkRoot, outputModes, outputOverride);
+  if (options.previousResults?.some((p) => samePath(p, outputPath))) {
+    logger.error(
+      `[Config] The output ${outputPath} is also a --previous-results file; write the regrade to a separate --output so the previous results stay unchanged.`,
+    );
+    return { results: [], outputPath: undefined, failed: true };
+  }
   const btReporter = options.braintrust
     ? await createGradeBraintrustReporter(selected, modes, filters, registry, frameworkRoot)
     : null;
@@ -1337,7 +1455,10 @@ export async function runGradePhase(options: GradePhaseOptions): Promise<GradePh
   await Promise.all(
     selected.map((artifact) =>
       limit(async () => {
-        const result = await gradeArtifact(artifact, evalsById, apiKey, frameworkRoot);
+        const result = await gradeArtifact(artifact, evalsById, apiKey, frameworkRoot, {
+          judges: options.judges ?? 'all',
+          previousJudges: options.previousJudges,
+        });
         results.push(result);
         printResult(result);
         btReporter?.log(result);
@@ -1345,14 +1466,27 @@ export async function runGradePhase(options: GradePhaseOptions): Promise<GradePh
     ),
   );
 
+  printJudgeSummary(results);
   printSummary(results, (Date.now() - tStart) / 1000);
   if (btReporter) await btReporter.summarize();
 
-  const outputPath = resolveOutputPath(frameworkRoot, outputModes, outputOverride);
   saveResults(outputPath, mergeResults(loadResults(outputPath), results));
   logger.info(`\n[Output] Results saved to: ${outputPath}`);
 
   return { results, outputPath, failed: unreadable > 0 || results.some((r) => r.status === 'error') };
+}
+
+/**
+ * Whether two paths name the same file. When both exist, device and inode are compared, so a
+ * symlink, a hard link or a case-only difference on a case-insensitive filesystem all match.
+ */
+function samePath(a: string, b: string): boolean {
+  if (existsSync(a) && existsSync(b)) {
+    const sa = statSync(a);
+    const sb = statSync(b);
+    return sa.dev === sb.dev && sa.ino === sb.ino;
+  }
+  return resolve(a) === resolve(b);
 }
 
 /** Braintrust reporting for the grade phase, mirroring the `all` path's setup. */

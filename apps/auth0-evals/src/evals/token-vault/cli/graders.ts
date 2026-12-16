@@ -95,7 +95,7 @@ export function defineGraders() {
         'without creating Custom Token Exchange profiles or Actions, and using only the Auth0 CLI, ' +
         'not the dashboard or Terraform?',
       undefined,
-      { includeCommandTrace: true },
+      { includeCommandTrace: true, traceTools: 'shell' },
     ),
   ];
 }

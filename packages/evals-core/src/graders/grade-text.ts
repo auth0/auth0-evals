@@ -9,7 +9,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { GraderLevel } from '@a0/evals-graders';
-import { runGraders } from './engine.js';
+import { runGraders, type RunGradersOptions } from './engine.js';
 import type { EvalDefinition } from '../types/eval.js';
 
 /**
@@ -35,12 +35,25 @@ export async function gradeText(
   text: string,
   apiKey: string,
   allowedLevels?: Set<GraderLevel>,
+  options?: RunGradersOptions,
 ): Promise<Awaited<ReturnType<typeof runGraders>>> {
   const code = extractCodeBlocks(text);
   const tmp = mkdtempSync(join(tmpdir(), 'eval_grade_'));
   try {
     writeFileSync(join(tmp, 'llm_response.txt'), code, 'utf-8');
-    return await runGraders(evalDef.graders, tmp, apiKey, undefined, allowedLevels, false, undefined, undefined, text);
+    return await runGraders(
+      evalDef.graders,
+      tmp,
+      apiKey,
+      undefined,
+      allowedLevels,
+      false,
+      undefined,
+      undefined,
+      text,
+      undefined,
+      options,
+    );
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

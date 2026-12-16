@@ -17,7 +17,7 @@ describe('DEFAULT_FRAMEWORK_CONFIG', () => {
   it('has generic judge defaults', () => {
     expect(DEFAULT_FRAMEWORK_CONFIG.judge.model).toBe('');
     expect(DEFAULT_FRAMEWORK_CONFIG.judge.maxTokens).toBe(4096);
-    expect(DEFAULT_FRAMEWORK_CONFIG.judge.maxCodeChars).toBe(32_768);
+    expect(DEFAULT_FRAMEWORK_CONFIG.judge.maxCodeChars).toBe(65_536);
   });
 
   it('has empty models.default', () => {
@@ -43,6 +43,10 @@ describe('DEFAULT_FRAMEWORK_CONFIG', () => {
 
   it('enables recommendations', () => {
     expect(DEFAULT_FRAMEWORK_CONFIG.recommendations.enabled).toBe(true);
+  });
+
+  it('securityJudge.enabled defaults true', () => {
+    expect(DEFAULT_FRAMEWORK_CONFIG.securityJudge.enabled).toBe(true);
   });
 
   it('has empty braintrust defaults', () => {

@@ -85,7 +85,7 @@ export default {
     // counts thinking against max_tokens; the judge disables thinking, but this
     // also covers proxies that ignore that flag.
     maxTokens: 4096,
-    maxCodeChars: 32_768,
+    maxCodeChars: 65_536,
   },
 
   scoring: {
@@ -115,6 +115,10 @@ export default {
   // `enabled: false` to skip the recommendation LLM call and record
   // `recommendations: null`, e.g. for a regrade where only graders changed.
   // recommendations: { enabled: true },
+
+  // Agent runs also get a security judge that scores under Security (L3). Set
+  // `enabled: false` to skip its extra judge call.
+  // securityJudge: { enabled: true },
 
   // CLI/platform context injected into the agent's context file for evals that
   // declare a matching `provision` frontmatter kind. The framework owns the

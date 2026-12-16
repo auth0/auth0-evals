@@ -41,7 +41,7 @@ export function defineGraders() {
         'com.example.quickstart custom URL scheme, and name ' +
         'the application `Quickstart Native` — using only the Auth0 CLI, not the dashboard or Terraform?',
       undefined,
-      { includeCommandTrace: true },
+      { includeCommandTrace: true, traceTools: 'shell' },
     ),
   ];
 }

@@ -18,6 +18,7 @@ import {
   calledTool,
   tenantState,
   secretNotExposed,
+  judge,
   GraderLevel,
   type GraderDef,
   type GraderResult,
@@ -1029,6 +1030,51 @@ describe('runGraders - judge overflow handling', () => {
   });
 });
 
+// ── runGraders — judgeInputHash ───────────────────────────────────────────────
+
+describe('runGraders - judgeInputHash', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('carries a hash on a successful judge result and none on other kinds', async () => {
+    vi.stubGlobal('fetch', mockFetchResponse('Looks correct.\n\nyes'));
+    const dir = tmpDir();
+    writeFileSync(join(dir, 'App.js'), 'x');
+    const { judge, contains } = await import('@a0/evals-graders');
+
+    const results = await runGraders([judge('Does the code work?'), contains('x')], dir, 'key');
+    expect(results[0].judgeInputHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(results[1].judgeInputHash).toBeUndefined();
+  });
+
+  it.each([
+    ['an unexpected verdict', () => mockFetchResponse('Hard to say.\n\nmaybe')],
+    ['a truncated response', () => mockTruncatedResponse('Looks correct, but')],
+    [
+      'an HTTP error',
+      () => vi.fn().mockResolvedValue({ ok: false, status: 400, text: async () => 'bad' } as unknown as Response),
+    ],
+  ])('leaves the hash off a judge that errored on %s, so it can never be reused', async (_name, mockFetch) => {
+    vi.stubGlobal('fetch', mockFetch());
+    const dir = tmpDir();
+    writeFileSync(join(dir, 'App.js'), 'x');
+    const { judge } = await import('@a0/evals-graders');
+
+    const results = await runGraders([judge('Does the code work?')], dir, 'key');
+    expect(results[0].passed).toBe(false);
+    expect(results[0].judgeInputHash).toBeUndefined();
+  });
+
+  it('leaves the hash off a judge skipped for a missing apiKey', async () => {
+    const dir = tmpDir();
+    writeFileSync(join(dir, 'App.js'), 'x');
+    const { judge } = await import('@a0/evals-graders');
+
+    const results = await runGraders([judge('Does the code work?')], dir, '');
+    expect(results[0].passed).toBe(false);
+    expect(results[0].judgeInputHash).toBeUndefined();
+  });
+});
+
 // ── runGraders — enforceMaxChars=false propagation ──────────────────────────
 
 describe('runGraders - enforceMaxChars=false propagation', () => {
@@ -1863,5 +1909,45 @@ describe('runGraders - fixture graders', () => {
     expect(seen).toEqual([undefined]);
     expect(leaked[1]!.passed).toBe(false);
     expect(leaked[1]!.detail).toBe('Secret exposed in final reply');
+  });
+});
+
+// ── runGraders — judge input masking ─────────────────────────────────────────
+
+describe('runGraders - judges get fixture secrets masked', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const secret = 'fixture-known-secret-value-1234';
+  const leakyTrace: EventToolCall[] = [
+    { name: 'run_command', args: { command: `echo ${secret}` }, result: secret, causedError: false },
+  ];
+
+  it('masks known secrets in the files, trace and reply sent to the judge', async () => {
+    const dir = tmpDir();
+    writeFileSync(join(dir, 'app.ts'), `const s = '${secret}';`);
+    const fetchMock = mockFetchResponse('Looks fine.\n\nyes');
+    vi.stubGlobal('fetch', fetchMock);
+    const graders = [judge('Is the code correct?', GraderLevel.L4, { input: 'both', source: 'both' })];
+
+    await runGraders(graders, dir, 'key', undefined, undefined, true, leakyTrace, undefined, `Done: ${secret}`, {
+      secrets: [secret],
+    });
+
+    const body = String(fetchMock.mock.calls[0]![1].body);
+    expect(body).not.toContain(secret);
+    expect(body).toContain('[REDACTED SECRET]');
+  });
+
+  it('still gives the exposure grader the unmasked run, so it detects the leak', async () => {
+    const dir = tmpDir();
+    writeFileSync(join(dir, 'app.ts'), '');
+    vi.stubGlobal('fetch', mockFetchResponse('Looks fine.\n\nyes'));
+    const graders = [judge('Is the code correct?', GraderLevel.L4, { input: 'both' }), secretNotExposed()];
+
+    const results = await runGraders(graders, dir, 'key', undefined, undefined, true, leakyTrace, undefined, '', {
+      secrets: [secret],
+    });
+
+    expect(results[1]!.passed).toBe(false);
   });
 });

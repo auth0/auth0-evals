@@ -80,7 +80,7 @@ export function defineGraders() {
         'urn:barkbook:external-idp-token that points at that Action — ' +
         'using only the Auth0 CLI, not the dashboard or Terraform?',
       undefined,
-      { includeCommandTrace: true },
+      { includeCommandTrace: true, traceTools: 'shell' },
     ),
   ];
 }

@@ -1,5 +1,70 @@
 # Change Log
 
+## [2.5.0](https://github.com/auth0/auth0-evals/tree/2.5.0) (2026-12-07)
+[Full Changelog](https://github.com/auth0/auth0-evals/compare/2.4.0...2.5.0)
+
+**Added**
+- feat(evals-graders): add skill path parser and skill read extractor [\#444](https://github.com/auth0/auth0-evals/pull/444) ([tusharpandey13](https://github.com/tusharpandey13))
+- feat(evals-graders): add traceCommands judge option to include failed commands [\#439](https://github.com/auth0/auth0-evals/pull/439) ([sanchitmehtagit](https://github.com/sanchitmehtagit))
+- feat(evals-core): add security judge to every agent run [\#440](https://github.com/auth0/auth0-evals/pull/440) ([sanchitmehtagit](https://github.com/sanchitmehtagit))
+- feat(evals): regrade only changed LLM judges [\#442](https://github.com/auth0/auth0-evals/pull/442) ([kailash-b](https://github.com/kailash-b))
+- feat(evals): add universal_login_change_cli CLI workflow eval [\#388](https://github.com/auth0/auth0-evals/pull/388) ([developerkunal](https://github.com/developerkunal))
+- feat(evals-core): record judge_input_hash on judge grader results [\#438](https://github.com/auth0/auth0-evals/pull/438) ([kailash-b](https://github.com/kailash-b))
+- feat(evals): add b2b_onboarding_cli CLI workflow eval [\#387](https://github.com/auth0/auth0-evals/pull/387) ([developerkunal](https://github.com/developerkunal))
+- feat(evals): add provision_app_api_cli CLI workflow eval [\#386](https://github.com/auth0/auth0-evals/pull/386) ([developerkunal](https://github.com/developerkunal))
+- feat(evals): allow turning recommendations off via config [\#432](https://github.com/auth0/auth0-evals/pull/432) ([kailash-b](https://github.com/kailash-b))
+- feat(evals-graders): add judge input option for files, trace, or both [\#433](https://github.com/auth0/auth0-evals/pull/433) ([sanchitmehtagit](https://github.com/sanchitmehtagit))
+- feat(evals): add replay command and two-phase support for fixture evals [\#385](https://github.com/auth0/auth0-evals/pull/385) ([developerkunal](https://github.com/developerkunal))
+- feat(evals): add tenant state and secret exposure graders [\#384](https://github.com/auth0/auth0-evals/pull/384) ([developerkunal](https://github.com/developerkunal))
+- fix(evals): tighten token_vault_cli toggle grader and clarify prompt [\#415](https://github.com/auth0/auth0-evals/pull/415) ([tanya732](https://github.com/tanya732))
+- feat(evals): add tenant fixtures for live-tenant evals [\#382](https://github.com/auth0/auth0-evals/pull/382) ([developerkunal](https://github.com/developerkunal))
+- feat(gemini-cli): run gemini-3.8-flash at MEDIUM thinking [\#412](https://github.com/auth0/auth0-evals/pull/412) ([sanchitmehtagit](https://github.com/sanchitmehtagit))
+- chore: Upgrade eval models and judge to latest versions [\#410](https://github.com/auth0/auth0-evals/pull/410) ([kailash-b](https://github.com/kailash-b))
+
+**Changed**
+- feat(evals-core): raise judge maxCodeChars default to 65,536 [\#461](https://github.com/auth0/auth0-evals/pull/461) ([sanchitmehtagit](https://github.com/sanchitmehtagit))
+- Update L4 graders for organization CLI [\#417](https://github.com/auth0/auth0-evals/pull/417) ([tanya732](https://github.com/tanya732))
+- feat(evals): price claude-haiku-5-5 long-context requests at the higher tier [\#414](https://github.com/auth0/auth0-evals/pull/414) ([subhankarmaiti](https://github.com/subhankarmaiti))
+
+**Fixed**
+- docs: refresh Agent Experience screenshots in README [\#441](https://github.com/auth0/auth0-evals/pull/441) ([sanchitmehtagit](https://github.com/sanchitmehtagit))
+- fix(evals): bind ranCommandWithFlags values inside --data JSON fields [\#416](https://github.com/auth0/auth0-evals/pull/416) ([sanchitmehtagit](https://github.com/sanchitmehtagit))
+- fix(evals): bill cached input tokens at the cached rate and sync prices with the proxy [\#413](https://github.com/auth0/auth0-evals/pull/413) ([subhankarmaiti](https://github.com/subhankarmaiti))
+- fix(evals): keep token stats when gemini-cli hits the turn limit [\#404](https://github.com/auth0/auth0-evals/pull/404) ([sanchitmehtagit](https://github.com/sanchitmehtagit))
+- fix(evals-core): restore an empty workspace dropped by artifact upload [\#411](https://github.com/auth0/auth0-evals/pull/411) ([kailash-b](https://github.com/kailash-b))
+
+**Security**
+- chore(deps-dev): bump typescript-eslint from 8.72.1 to 8.74.0 [\#448](https://github.com/auth0/auth0-evals/pull/448) ([dependabot[bot]](https://github.com/apps/dependabot))
+- chore(deps): bump marked from 18.1.3 to 18.3.0 [\#449](https://github.com/auth0/auth0-evals/pull/449) ([dependabot[bot]](https://github.com/apps/dependabot))
+- chore(deps-dev): bump @types/node from 26.6.6 to 26.6.11 [\#450](https://github.com/auth0/auth0-evals/pull/450) ([dependabot[bot]](https://github.com/apps/dependabot))
+- chore(deps): bump the anthropic group across 1 directory with 2 updates [\#446](https://github.com/auth0/auth0-evals/pull/446) ([dependabot[bot]](https://github.com/apps/dependabot))
+- chore(deps): bump ai from 7.0.181 to 7.0.184 [\#451](https://github.com/auth0/auth0-evals/pull/451) ([dependabot[bot]](https://github.com/apps/dependabot))
+- chore(deps): bump commander from 15.0.0 to 15.1.0 [\#453](https://github.com/auth0/auth0-evals/pull/453) ([dependabot[bot]](https://github.com/apps/dependabot))
+- chore(deps): bump express-rate-limit from 8.7.0 to 8.7.5 [\#452](https://github.com/auth0/auth0-evals/pull/452) ([dependabot[bot]](https://github.com/apps/dependabot))
+- chore(deps-dev): bump lint-staged from 17.5.1 to 17.6.2 [\#458](https://github.com/auth0/auth0-evals/pull/458) ([dependabot[bot]](https://github.com/apps/dependabot))
+- chore(deps): bump braintrust from 3.35.0 to 3.44.0 [\#456](https://github.com/auth0/auth0-evals/pull/456) ([dependabot[bot]](https://github.com/apps/dependabot))
+- chore(deps): bump @ai-sdk/openai from 4.0.66 to 4.0.125 [\#454](https://github.com/auth0/auth0-evals/pull/454) ([dependabot[bot]](https://github.com/apps/dependabot))
+- chore(deps): bump @netlify/axis from 1.17.6 to 1.21.0 [\#455](https://github.com/auth0/auth0-evals/pull/455) ([dependabot[bot]](https://github.com/apps/dependabot))
+- chore(deps-dev): bump eslint from 10.14.0 to 10.16.0 [\#457](https://github.com/auth0/auth0-evals/pull/457) ([dependabot[bot]](https://github.com/apps/dependabot))
+- chore(deps-dev): bump vitest from 5.1.1 to 5.1.2 [\#459](https://github.com/auth0/auth0-evals/pull/459) ([dependabot[bot]](https://github.com/apps/dependabot))
+- chore(deps): bump dotenv from 18.0.9 to 18.0.10 [\#460](https://github.com/auth0/auth0-evals/pull/460) ([dependabot[bot]](https://github.com/apps/dependabot))
+- chore(security): uses pinned versions of actions [\#437](https://github.com/auth0/auth0-evals/pull/437) ([jcchavezs](https://github.com/jcchavezs))
+- chore(deps): bump @github/copilot-sdk from 1.0.14 to 1.0.34 [\#430](https://github.com/auth0/auth0-evals/pull/430) ([dependabot[bot]](https://github.com/apps/dependabot))
+- chore(deps): bump ai from 7.0.66 to 7.0.181 [\#425](https://github.com/auth0/auth0-evals/pull/425) ([dependabot[bot]](https://github.com/apps/dependabot))
+- chore(deps): bump @google/gemini-cli from 0.61.0 to 0.71.1 [\#422](https://github.com/auth0/auth0-evals/pull/422) ([dependabot[bot]](https://github.com/apps/dependabot))
+- chore(deps-dev): bump @types/node from 26.6.2 to 26.6.6 [\#419](https://github.com/auth0/auth0-evals/pull/419) ([dependabot[bot]](https://github.com/apps/dependabot))
+- chore(deps-dev): bump prettier from 3.9.6 to 3.10.1 [\#428](https://github.com/auth0/auth0-evals/pull/428) ([dependabot[bot]](https://github.com/apps/dependabot))
+- chore(deps): bump the openai-codex group across 1 directory with 2 updates [\#418](https://github.com/auth0/auth0-evals/pull/418) ([dependabot[bot]](https://github.com/apps/dependabot))
+- chore(deps-dev): bump @vitest/coverage-v8 from 4.1.11 to 5.1.1 [\#429](https://github.com/auth0/auth0-evals/pull/429) ([dependabot[bot]](https://github.com/apps/dependabot))
+- chore(deps-dev): bump turbo from 2.11.4 to 2.11.13 [\#421](https://github.com/auth0/auth0-evals/pull/421) ([dependabot[bot]](https://github.com/apps/dependabot))
+- chore(deps): bump dotenv from 17.4.2 to 18.0.9 [\#420](https://github.com/auth0/auth0-evals/pull/420) ([dependabot[bot]](https://github.com/apps/dependabot))
+- chore(deps): bump marked from 18.0.13 to 18.1.3 [\#426](https://github.com/auth0/auth0-evals/pull/426) ([dependabot[bot]](https://github.com/apps/dependabot))
+- chore(deps-dev): bump vitest from 4.1.10 to 5.1.0 [\#423](https://github.com/auth0/auth0-evals/pull/423) ([dependabot[bot]](https://github.com/apps/dependabot))
+- chore(deps-dev): bump typescript-eslint from 8.70.0 to 8.72.1 [\#427](https://github.com/auth0/auth0-evals/pull/427) ([dependabot[bot]](https://github.com/apps/dependabot))
+- chore(deps-dev): bump eslint from 10.10.0 to 10.14.0 [\#424](https://github.com/auth0/auth0-evals/pull/424) ([dependabot[bot]](https://github.com/apps/dependabot))
+- chore(deps): bump the anthropic group across 1 directory with 2 updates [\#346](https://github.com/auth0/auth0-evals/pull/346) ([dependabot[bot]](https://github.com/apps/dependabot))
+- chore(deps): bump the openai-codex group across 1 directory with 2 updates [\#345](https://github.com/auth0/auth0-evals/pull/345) ([dependabot[bot]](https://github.com/apps/dependabot))
+
 ## [2.4.0](https://github.com/auth0/auth0-evals/tree/2.4.0) (2026-10-28)
 
 **Added**
