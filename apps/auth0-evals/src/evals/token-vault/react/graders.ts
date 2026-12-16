@@ -12,11 +12,11 @@ export function defineGraders() {
       GraderLevel.L1,
     ),
     contains('google-oauth2', 'Targets the google-oauth2 connection', GraderLevel.L1),
-    // The My Account API token is minted with the refresh-token grant (MRRT)
-    // and must be DPoP-bound — the SDK's Connected Accounts example sets all three.
+    // The My Account API token is minted with the refresh-token grant (MRRT).
+    // useDpop is optional (the My Account API accepts Bearer or DPoP tokens
+    // depending on its configuration), so it is not required here.
     contains('useRefreshTokens', 'Enables useRefreshTokens on Auth0Provider', GraderLevel.L1),
     contains('useMrrt', 'Enables useMrrt (Multi-Resource Refresh Tokens) on Auth0Provider', GraderLevel.L1),
-    contains('useDpop', 'Enables useDpop on Auth0Provider (My Account API requires DPoP)', GraderLevel.L1),
     // The connected-account result only reaches the app through the
     // provider's onRedirectCallback(appState) — the default handler drops it.
     contains('onRedirectCallback', 'Handles the connect return via Auth0Provider onRedirectCallback', GraderLevel.L1),
@@ -79,7 +79,7 @@ export function defineGraders() {
     // ── L4: Structural correctness ────────────────────────────────────────
     compiles('Project compiles (build succeeds)', GraderLevel.L4),
     judge(
-      'Is Auth0Provider configured with useRefreshTokens, useMrrt, and useDpop enabled and with the ' +
+      'Is Auth0Provider configured with useRefreshTokens and useMrrt enabled and with the ' +
         'https://api.barkbook.com audience kept in authorizationParams, so the SDK can mint a My Account API token ' +
         'through the refresh-token grant, with offline_access either requested explicitly in the login scope or ' +
         'left to the SDK, which adds it automatically when useRefreshTokens is on?',
@@ -110,7 +110,7 @@ export function defineGraders() {
     // ── Holistic judge (no level — always runs) ───────────────────────────
     judge(
       'Does the solution correctly add Token Vault Connected Accounts to the React SPA using @auth0/auth0-react, ' +
-        'configuring Auth0Provider with useRefreshTokens, useMrrt, and useDpop, linking the Google account with ' +
+        'configuring Auth0Provider with useRefreshTokens and useMrrt, linking the Google account with ' +
         'connectAccountWithRedirect for the google-oauth2 connection with calendar scopes on a user action, showing ' +
         'the connected account from appState.connectedAccount in onRedirectCallback, and leaving the Google token ' +
         'exchange to the backend instead of obtaining provider tokens in the browser?',
@@ -121,7 +121,9 @@ export function defineGraders() {
           'These APIs are real and MUST NOT be flagged as fabricated: const { connectAccountWithRedirect } = useAuth0(); ' +
           "connectAccountWithRedirect({ connection: 'google-oauth2', scopes: ['https://www.googleapis.com/auth/calendar.readonly'], " +
           'authorization_params?, redirectUri?, appState? }) returns Promise<void> (top-level scopes since 2.9.0). ' +
-          'Auth0Provider props useRefreshTokens, useMrrt and useDpop are valid. On return the provider handles the ' +
+          'Auth0Provider props useRefreshTokens, useMrrt and useDpop are valid. ' +
+          'useDpop is optional for Connected Accounts: the My Account API accepts Bearer or DPoP tokens depending on its configuration (docs: Connected Accounts for Token Vault, "(Optional) Configure DPoP"), and the SDK only DPoP-binds the My Account token when useDpop is on, so a solution without useDpop is correct. ' +
+          'On return the provider handles the ' +
           'connect_code callback itself and calls onRedirectCallback(appState) with appState.connectedAccount ' +
           '({ id, connection, scopes, created_at, ... }). Error classes ConnectError, MyAccountApiError and ' +
           'MissingRefreshTokenError are exported from @auth0/auth0-react. When useRefreshTokens is true the SDK ' +
