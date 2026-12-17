@@ -13,9 +13,11 @@ const FRAMEWORK_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../.
 describe('existing evals (UNIT-64)', () => {
   it('keeps every eval id, category and grader list, and none is gated', async () => {
     const configs = discoverEvals('src/evals', FRAMEWORK_ROOT).sort((a, b) => a.id.localeCompare(b.id));
-    expect(configs.length).toBeGreaterThan(0);
+    // Journey evals (category `skills`) are new and carry gated skill graders by design; they are covered by skills-j*-graders tests.
+    const existing = configs.filter((c) => c.category !== 'skills');
+    expect(existing.length).toBeGreaterThan(0);
     const rows = [];
-    for (const cfg of configs) {
+    for (const cfg of existing) {
       const def = await loadEval(cfg, FRAMEWORK_ROOT);
       expect(def.graders.filter((g) => g.requiresTools !== undefined).map((g) => g.name)).toEqual([]);
       rows.push({
