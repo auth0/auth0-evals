@@ -23,7 +23,10 @@ export const matchesExecutor: GraderExecutor = {
       const re = new RegExp(pattern, flags);
       const source = def.source ?? 'files';
 
-      const { inFiles, inAgent } = searchCorpusRegex(ctx, re, source, def.ignoreComments ?? false);
+      const { inFiles, inAgent } = searchCorpusRegex(ctx, re, source, {
+        sourceOnly: def.sourceOnly,
+        ignoreComments: def.ignoreComments,
+      });
 
       passed = inFiles || inAgent;
       const matchedIn = inAgent && !inFiles ? 'agent reply' : 'written files';

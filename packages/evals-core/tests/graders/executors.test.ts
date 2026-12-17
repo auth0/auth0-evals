@@ -324,6 +324,14 @@ describe('matchesExecutor', () => {
     expect((await matchesExecutor.execute(def, ctx)).passed).toBe(true);
   });
 
+  it('ignoreComments: code after a regex literal containing // is still searched', async () => {
+    const ctx = makeCtx({ 'server.js': 'const re = /[//]/; callForbidden();' });
+    const def = makeDef({ kind: 'matches', pattern: 'callForbidden', ignoreComments: true });
+    expect((await matchesExecutor.execute(def, ctx)).passed).toBe(true);
+    const real = makeCtx({ 'server.js': 'const re = /[/]/;\n// callForbidden()' });
+    expect((await matchesExecutor.execute(def, real)).passed).toBe(false);
+  });
+
   it('without ignoreComments a comment-only match still passes', async () => {
     const ctx = makeCtx({ 'server.js': "// requiredScopes('transfer:funds')" });
     const def = makeDef({ kind: 'matches', pattern: "requiredScopes\\('transfer:funds'\\)" });

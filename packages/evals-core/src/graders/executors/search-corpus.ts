@@ -9,7 +9,7 @@
 
 import type { GraderSource } from '@a0/evals-graders';
 import type { GraderContext } from './types.js';
-import { joinFilesWithHeaders, stripComments } from './text-search-utils.js';
+import { NON_SOURCE_EXTS, NON_SOURCE_PREFIXES, joinFilesWithHeaders, stripComments } from './text-search-utils.js';
 
 export interface SearchResult {
   inFiles: boolean;
@@ -47,23 +47,38 @@ export function searchCorpus(
   return { inFiles, inAgent };
 }
 
+export interface RegexSearchOptions {
+  /** Skip non-source files (config and docs), same filter as `not_contains_in_source`. */
+  sourceOnly?: boolean;
+  /** Strip comments (string literals kept) from each file before testing. */
+  ignoreComments?: boolean;
+}
+
 export function searchCorpusRegex(
   ctx: GraderContext,
   re: RegExp,
   source: GraderSource,
-  ignoreComments = false,
+  options: RegexSearchOptions = {},
 ): SearchResult {
   const checkFiles = source !== 'response';
   const checkResponse = source !== 'files';
+  const perFile = options.sourceOnly === true || options.ignoreComments === true;
 
-  // With ignoreComments, keep the `// FILE: <path>` headers so anchored patterns still work.
-  const filesText = () =>
-    ignoreComments
-      ? joinFilesWithHeaders(
-          Object.fromEntries(Object.entries(ctx.files).map(([path, content]) => [path, stripComments(content, path)])),
-        )
-      : ctx.combinedText;
-  const inFiles = checkFiles ? re.test(filesText()) : false;
+  let inFiles = false;
+  if (checkFiles) {
+    if (!perFile) {
+      inFiles = re.test(ctx.combinedText);
+    } else {
+      // Keep the `// FILE: <path>` headers so anchored patterns still work on the filtered corpus.
+      const kept: Record<string, string> = {};
+      for (const [filePath, content] of Object.entries(ctx.files)) {
+        const base = filePath.split('/').pop() ?? filePath;
+        if (options.sourceOnly && (NON_SOURCE_EXTS.test(base) || NON_SOURCE_PREFIXES.test(base))) continue;
+        kept[filePath] = options.ignoreComments ? stripComments(content, filePath) : content;
+      }
+      inFiles = re.test(joinFilesWithHeaders(kept));
+    }
+  }
   const inAgent = checkResponse && ctx.agentText.length > 0 ? re.test(ctx.agentText) : false;
 
   return { inFiles, inAgent };

@@ -5,7 +5,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { stripComments } from '../src/graders/executors/text-search-utils.js';
-import { searchCorpus } from '../src/graders/executors/search-corpus.js';
+import { searchCorpus, searchCorpusRegex } from '../src/graders/executors/search-corpus.js';
 import type { GraderContext } from '../src/graders/executors/types.js';
 
 describe('stripComments', () => {
@@ -100,5 +100,60 @@ describe('searchCorpus ignoreComments', () => {
   it('still finds a needle that lives in real code when ignoreComments is true', () => {
     const real = { 'Api.kt': `val u = "https://host/mfa/challenge" // comment` };
     expect(searchCorpus(ctxFrom(real), 'mfa/challenge', true, 'files', true).inFiles).toBe(true);
+  });
+});
+
+describe('stripComments JavaScript template expressions and regex literals', () => {
+  it('strips a comment inside a ${...} template expression', () => {
+    const out = stripComments('const s = `a ${ /* forbidden */ x } b`;', 'a.ts');
+    expect(out).not.toContain('forbidden');
+    expect(out).toContain('a ${');
+    expect(out).toContain('} b`');
+  });
+
+  it('strips a line comment inside a multi-line template expression', () => {
+    const out = stripComments('const s = `${\n  x // forbidden\n}`;\nconst y = 1;', 'a.ts');
+    expect(out).not.toContain('forbidden');
+    expect(out).toContain('const y = 1;');
+  });
+
+  it('keeps literal template text that looks like a comment', () => {
+    const out = stripComments('const s = `// forbidden ${x}`;', 'a.ts');
+    expect(out).toContain('// forbidden');
+  });
+
+  it('handles nested templates and braces inside an expression', () => {
+    const out = stripComments('const s = `${ {a: 1}.a + `${y /* c1 */}` } // lit`; z();', 'a.ts');
+    expect(out).not.toContain('c1');
+    expect(out).toContain('// lit');
+    expect(out).toContain('z();');
+  });
+
+  it('does not treat // inside a regex character class as a comment', () => {
+    const out = stripComments('const re = /[//]/; call(forbidden);', 'a.ts');
+    expect(out).toContain('call(forbidden);');
+  });
+
+  it('keeps code after a regex with an escaped slash', () => {
+    const out = stripComments('const re = /a\\/\\/b/g; call(forbidden);', 'a.js');
+    expect(out).toContain('call(forbidden);');
+  });
+
+  it('control: /[/]/ and a real line comment', () => {
+    expect(stripComments('const re = /[/]/; call(x);', 'a.ts')).toContain('call(x);');
+    const out = stripComments('call(x); // forbidden', 'a.ts');
+    expect(out).not.toContain('forbidden');
+  });
+
+  it('still treats // after a division as a comment', () => {
+    const out = stripComments('const q = a / b; // forbidden', 'a.ts');
+    expect(out).not.toContain('forbidden');
+  });
+
+  it('matches/notMatches with ignoreComments see code after a regex literal', () => {
+    const ctx = ctxFrom({ 'a.ts': 'const re = /[//]/; call(forbidden);' });
+    expect(searchCorpusRegex(ctx, /forbidden/, 'files', { ignoreComments: true }).inFiles).toBe(true);
+    const ctx2 = ctxFrom({ 'a.ts': 'call(x); // forbidden' });
+    expect(searchCorpusRegex(ctx2, /forbidden/, 'files', { ignoreComments: true }).inFiles).toBe(false);
   });
 });

@@ -373,3 +373,86 @@ describe('chaos', () => {
     expect(run(skillActivated(), [read('a/'.repeat(500_000))])).toBe(false);
   });
 });
+
+describe('write-then-read (UNIT-54)', () => {
+  const SKILL = '.agents/skills/auth0/SKILL.md';
+  const write = (path: string) => call('write_file', { path, content: 'x' });
+
+  it('a write_file then read_file of the same path is not an activation', () => {
+    const trace = [write(SKILL), read(SKILL)];
+    expect(run(skillActivated(), trace)).toBe(false);
+    expect(run(skillNotActivated(), trace)).toBe(true);
+  });
+
+  it('a read before any write still counts', () => {
+    expect(run(skillActivated(), [read(SKILL), write(SKILL)])).toBe(true);
+    expect(run(skillNotActivated(), [read(SKILL), write(SKILL)])).toBe(false);
+  });
+
+  it('matches absolute and relative spellings of the written path', () => {
+    expect(run(skillActivated(), [write('/tmp/ws/.agents/skills/auth0/SKILL.md'), read(SKILL)])).toBe(false);
+  });
+
+  it('shell writes (redirect, tee, cp) hide a later read; shell reads of other paths still count', () => {
+    for (const c of [
+      `echo hi > ${SKILL}`,
+      `echo hi >> ${SKILL}`,
+      `echo hi | tee ${SKILL}`,
+      `cp /tmp/x ${SKILL}`,
+      `cat <<'EOF' > ${SKILL}\nbody\nEOF`,
+    ]) {
+      expect(run(skillActivated(), [cmd(c), read(SKILL)]), c).toBe(false);
+    }
+    expect(run(skillActivated(), [cmd('echo hi > /tmp/note.md'), read(SKILL)])).toBe(true);
+  });
+
+  it('a read of a different file than the one written still counts, and an errored write is ignored', () => {
+    expect(
+      run(readSkillReference(REF), [write(`.agents/skills/auth0/${REF}`), read(`.agents/skills/auth0/${REF}`)]),
+    ).toBe(false);
+    expect(run(skillActivated(), [write('.agents/skills/auth0/other.md'), read(SKILL)])).toBe(true);
+    expect(run(skillActivated(), [call('write_file', { path: SKILL }, true), read(SKILL)])).toBe(true);
+  });
+
+  it('touch and truncate hide a later read', () => {
+    expect(run(skillActivated(), [cmd(`touch ${SKILL}`), read(SKILL)])).toBe(false);
+    expect(run(skillActivated(), [cmd(`truncate -s 0 ${SKILL}`), read(SKILL)])).toBe(false);
+  });
+
+  it('a cp inside a bash -lc wrapper hides a later read', () => {
+    expect(run(skillActivated(), [cmd(`bash -lc "cp /tmp/x ${SKILL}"`), read(SKILL)])).toBe(false);
+  });
+
+  it('a redirect target is not taken as the cp destination', () => {
+    expect(run(skillActivated(), [cmd(`cp /tmp/x /tmp/y 2> /tmp/log`), read(SKILL)])).toBe(true);
+    expect(run(skillActivated(), [cmd(`cp /tmp/x ${SKILL} > /tmp/log`), read(SKILL)])).toBe(false);
+  });
+
+  it('a write on the right of || may not have run, so a later read still counts', () => {
+    expect(run(skillActivated(), [cmd(`true || cp /tmp/x ${SKILL}`), read(SKILL)])).toBe(true);
+    expect(run(skillActivated(), [cmd(`false; cp /tmp/x ${SKILL}`), read(SKILL)])).toBe(false);
+  });
+
+  it('sed -f script files are not treated as edited files', () => {
+    const script = '.agents/skills/auth0/script.sed';
+    expect(run(readSkillReference('script.sed'), [cmd(`sed -i -f ${script} /tmp/target.txt`), read(script)])).toBe(
+      true,
+    );
+    expect(run(skillActivated(), [cmd(`sed -i -f /tmp/s.sed ${SKILL}`), read(SKILL)])).toBe(false);
+  });
+
+  it('copying into a skill directory hides a read of the copied file', () => {
+    expect(run(skillActivated(), [cmd('cp /tmp/SKILL.md .agents/skills/auth0/'), read(SKILL)])).toBe(false);
+    expect(run(skillActivated(), [cmd('cp /tmp/SKILL.md .agents/skills/auth0'), read(SKILL)])).toBe(false);
+  });
+
+  it('write exclusion keeps different install roots distinct', () => {
+    expect(run(skillActivated(), [write('.claude/skills/auth0/SKILL.md'), read(SKILL)])).toBe(true);
+    expect(run(skillActivated(), [write('/tmp/ws/.agents/skills/auth0/SKILL.md'), read(SKILL)])).toBe(false);
+  });
+
+  it('echo, ls and result text never activate', () => {
+    expect(run(skillActivated(), [cmd(`echo ${SKILL}`), cmd('ls .agents/skills/auth0')])).toBe(false);
+    expect(run(skillActivated(), [call('grep', { pattern: 'x' }, false, SKILL)])).toBe(false);
+  });
+});

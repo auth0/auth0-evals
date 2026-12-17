@@ -11,6 +11,7 @@ import {
   notContains,
   notContainsInSource,
   matches,
+  notMatches,
   ranCommand,
   ranCommandOneOf,
   wroteFile,
@@ -1949,5 +1950,72 @@ describe('runGraders - judges get fixture secrets masked', () => {
     });
 
     expect(results[1]!.passed).toBe(false);
+  });
+});
+
+// ── runGraders — notMatches / sourceOnly / ignoreComments (UNIT-55) ─────────
+
+describe('runGraders - notMatches, sourceOnly, ignoreComments', () => {
+  const setup = () => {
+    const dir = tmpDir();
+    writeFileSync(join(dir, 'app.ts'), "// useAuth0 is great\nconst x = 1;\nconst secret = 'abc123';\n");
+    writeFileSync(join(dir, 'README.md'), 'Call useAuth0() and NEXT_PUBLIC_AUTH0_SECRET here');
+    writeFileSync(join(dir, '.env'), 'AUTH0_SECRET=abc123\n');
+    return dir;
+  };
+  const one = async (g: GraderDef, dir: string, reply = '') =>
+    (await runGraders([g], dir, 'unused', undefined, undefined, true, undefined, undefined, reply))[0]!;
+
+  it('matches without options sees every file (unchanged)', async () => {
+    const dir = setup();
+    expect((await one(matches('useAuth0'), dir)).passed).toBe(true);
+    expect((await one(matches('^AUTH0_SECRET='), dir)).passed).toBe(true);
+  });
+
+  it('sourceOnly skips .md and .env* files', async () => {
+    const dir = setup();
+    const o = { sourceOnly: true };
+    expect((await one(matches('^AUTH0_SECRET=', undefined, undefined, o), dir)).passed).toBe(false);
+    expect((await one(matches('NEXT_PUBLIC_AUTH0_SECRET', undefined, undefined, o), dir)).passed).toBe(false);
+    expect((await one(matches("secret = 'abc123'", undefined, undefined, o), dir)).passed).toBe(true);
+  });
+
+  it('ignoreComments strips comments but keeps string literals and non-source files are still searched', async () => {
+    const dir = setup();
+    const o = { ignoreComments: true };
+    // only in a comment in app.ts, but README.md mentions it too and is not stripped
+    expect((await one(matches('useAuth0', undefined, undefined, o), dir)).passed).toBe(true);
+    expect((await one(matches('useAuth0', undefined, undefined, { ...o, sourceOnly: true }), dir)).passed).toBe(false);
+    expect((await one(matches("'abc123'", undefined, undefined, { ...o, sourceOnly: true }), dir)).passed).toBe(true);
+  });
+
+  it('notMatches is the exact inverse of matches across option combinations', async () => {
+    const dir = setup();
+    const opts = [{}, { sourceOnly: true }, { ignoreComments: true }, { sourceOnly: true, ignoreComments: true }];
+    for (const pattern of ['useAuth0', '^AUTH0_SECRET=', "secret = 'abc123'", 'nope_nothing']) {
+      for (const o of opts) {
+        const m = await one(matches(pattern, undefined, undefined, o), dir);
+        const n = await one(notMatches(pattern, undefined, undefined, o), dir);
+        expect(n.passed, `${pattern} ${JSON.stringify(o)}`).toBe(!m.passed);
+        expect(n.kind).toBe('not_matches');
+      }
+    }
+  });
+
+  it('notMatches fails on an invalid regex and honours source: response', async () => {
+    const dir = setup();
+    expect((await one(notMatches('('), dir)).passed).toBe(false);
+    expect(
+      (await one(notMatches('reply-token', undefined, undefined, { source: 'response' }), dir, 'has reply-token'))
+        .passed,
+    ).toBe(false);
+    expect(
+      (await one(notMatches('reply-token', undefined, undefined, { source: 'response' }), dir, 'clean')).passed,
+    ).toBe(true);
+  });
+
+  it('notMatches keeps name and level', async () => {
+    const g = notMatches('x', 'no x', GraderLevel.L3);
+    expect(g).toMatchObject({ kind: 'not_matches', name: 'no x', level: GraderLevel.L3 });
   });
 });
