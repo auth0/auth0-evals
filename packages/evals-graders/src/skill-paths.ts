@@ -38,11 +38,17 @@ const SKILL_ROOTS = new Set(['.claude', '.codex', '.gemini', '.github', '.agents
  * `src/skills/`) is not an installed skill.
  */
 export function parseSkillPath(path: unknown): SkillPath | null {
+  const found = locateSkillPath(path);
+  return found ? { skill: found.skill, rel: found.rel } : null;
+}
+
+/** `parseSkillPath` plus the install root (`.claude`, `.agents`, ...) the path sits under. */
+function locateSkillPath(path: unknown): (SkillPath & { root: string }) | null {
   if (typeof path !== 'string') return null;
   const segs = normalise(path);
   for (let i = 0; i + 2 < segs.length; i++) {
     if (SKILL_ROOTS.has(segs[i] as string) && segs[i + 1] === 'skills') {
-      return { skill: segs[i + 2] as string, rel: segs.slice(i + 3) };
+      return { root: segs[i] as string, skill: segs[i + 2] as string, rel: segs.slice(i + 3) };
     }
   }
   return null;
@@ -53,7 +59,7 @@ const isWordChar = (c: string): boolean =>
 const isLetter = (c: string): boolean => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
 const isSpace = (c: string): boolean => /\s/.test(c);
 const SEPARATORS = ';&|';
-const WRITE_WORDS = new Set(['tee', 'mv', 'cp', 'rm']);
+const WRITE_WORDS = new Set(['tee', 'mv', 'cp', 'rm', 'touch', 'truncate']);
 
 /** True when `i` starts a command: at the start, or after `;`, `&`, `|`, `(`, a newline or an opening quote. */
 function isCommandPosition(cmd: string, i: number): boolean {
@@ -87,7 +93,7 @@ function benignRedirectEnd(cmd: string, i: number): number {
 
 /**
  * True when a shell command contains anything that could write: a redirect,
- * here-doc, `tee`, `mv`, `cp`, `rm`, `sed -i`, `$(...)` or a backtick. This is a
+ * here-doc, `tee`, `mv`, `cp`, `rm`, `touch`, `truncate`, `sed -i`, `$(...)` or a backtick. This is a
  * conservative single pass over the characters, not a shell parser.
  */
 function hasWriteOp(cmd: string): boolean {
@@ -386,8 +392,93 @@ function readPathArg(args: object): unknown {
   return undefined;
 }
 
+const WRITE_TOOLS = new Set(['write_file', 'write', 'edit']);
+
+/**
+ * Skill path operands a shell command writes: redirect targets (`>`, `>>`),
+ * `tee` operands, the last operand of `cp` / `mv`, and the operands of
+ * `sed -i`, `touch` and `truncate`. Only paths under a skill folder are returned.
+ */
+function writtenPathsFromCommand(cmd: unknown): string[] {
+  if (typeof cmd !== 'string' || !hasWriteOp(cmd)) return [];
+  const operands: string[] = [];
+  const out: string[] = [];
+  const resolve = (t: string): string => {
+    const isOperand = t.length > 2 && t.startsWith(PLACEHOLDER) && t.endsWith(PLACEHOLDER);
+    return (isOperand ? operands[Number(t.slice(1, -1))] : t) ?? '';
+  };
+  // Split on separators but keep `>` out of the split set so redirects stay visible.
+  // Commands after `||` may not have run, so they are skipped until the next `;` or newline.
+  let skipping = false;
+  for (const [idx, segment] of stripQuotes(cmd, operands)
+    .split(/([;&|()\n]+)/)
+    .entries()) {
+    if (idx % 2 === 1) {
+      if (segment.includes('||')) skipping = true;
+      else if (segment.includes(';') || segment.includes('\n')) skipping = false;
+      continue;
+    }
+    if (skipping) continue;
+    const tokens = segment.split(/\s+/).filter((t) => t !== '');
+    let at = 0;
+    // `bash -lc "cp a b"` leaves `bash -lc cp a b`: the command starts after the -c flag.
+    const shell = tokens[0]?.slice(tokens[0].lastIndexOf('/') + 1);
+    if (shell !== undefined && SHELLS.has(shell)) {
+      const flag = tokens.findIndex((t, j) => j > 0 && /^-[a-zA-Z]*c[a-zA-Z]*$/.test(t));
+      if (flag >= 0) at = flag + 1;
+    }
+    const head = tokens[at]?.slice((tokens[at] as string).lastIndexOf('/') + 1);
+    // Operands exclude options, redirect operators with their targets, and sed -f script files.
+    const operandsOf: string[] = [];
+    for (let k = at + 1; k < tokens.length; k++) {
+      const t = tokens[k] as string;
+      if (/^[0-9]*>>?$/.test(t)) {
+        k++; // the redirect target is recorded separately below
+        continue;
+      }
+      if (t.startsWith('>') || /^[0-9]+>/.test(t)) continue;
+      if (head === 'sed' && (t === '-f' || t === '--file')) {
+        k++; // the script file is read, not edited
+        continue;
+      }
+      if (!t.startsWith('-')) operandsOf.push(t);
+    }
+    for (let k = 0; k < tokens.length; k++) {
+      const t = tokens[k] as string;
+      const m = /^[0-9]*>>?$/.exec(t);
+      if (m) {
+        const next = tokens[k + 1];
+        if (next !== undefined) out.push(resolve(next));
+      } else if (/^[0-9]*>>?./.test(t) && !t.startsWith('>&')) {
+        out.push(resolve(t.replace(/^[0-9]*>>?/, '')));
+      }
+    }
+    if (head === 'tee' || head === 'touch' || head === 'truncate' || head === 'sed') {
+      if (head !== 'sed' || tokens.some((t) => /^-[a-zA-Z]*i/.test(t) || t.startsWith('--in-place'))) {
+        for (const t of operandsOf) out.push(resolve(t));
+      }
+    } else if ((head === 'cp' || head === 'mv') && operandsOf.length > 0) {
+      const dest = resolve(operandsOf[operandsOf.length - 1] as string);
+      out.push(dest);
+      // A directory destination receives `<dest>/<source basename>`; record those keys too.
+      for (const src of operandsOf.slice(0, -1)) {
+        const base = resolve(src)
+          .split(/[\\/]+/)
+          .filter((x) => x !== '')
+          .pop();
+        if (base) out.push(`${dest}/${base}`);
+      }
+    }
+  }
+  return out;
+}
+
 /**
  * Every distinct successful skill-file read in the trace.
+ *
+ * A read of a path an earlier event in the same trace wrote (a write tool, or a
+ * shell redirect / `tee` / `cp` / `mv` / `sed -i` target) is not a read: the
+ * agent authored that file, it did not load the skill.
  *
  * Counts successful `read_file` events and `run_command` events (Claude Bash,
  * Codex shell chains) whose command has no write operator. Deduped by
@@ -398,6 +489,11 @@ export function getSkillReads(toolCalls: readonly EventToolCall[]): SkillPath[] 
   if (!Array.isArray(toolCalls)) return [];
   const seen = new Set<string>();
   const reads: SkillPath[] = [];
+  const written = new Set<string>();
+  const keyOf = (r: SkillPath): string => [r.skill, ...r.rel].join('\u0000');
+  // Write exclusion is file-specific: the install root is part of the identity, so a write to
+  // `.claude/skills/x` does not hide a read of `.agents/skills/x`.
+  const writeKeyOf = (r: SkillPath & { root: string }): string => `${r.root}\u0001${keyOf(r)}`;
   for (const tc of toolCalls as unknown[]) {
     if (!tc || typeof tc !== 'object') continue;
     if (ownValue(tc, 'causedError')) continue;
@@ -405,15 +501,26 @@ export function getSkillReads(toolCalls: readonly EventToolCall[]): SkillPath[] 
     const rawArgs = ownValue(tc, 'args');
     const args = rawArgs && typeof rawArgs === 'object' ? rawArgs : {};
     let paths: unknown[] = [];
+    if (typeof name === 'string' && WRITE_TOOLS.has(name)) {
+      const w = locateSkillPath(readPathArg(args));
+      if (w) written.add(writeKeyOf(w));
+      continue;
+    }
+    if (name === 'run_command') {
+      for (const p of writtenPathsFromCommand(ownValue(args, 'command'))) {
+        const w = locateSkillPath(p);
+        if (w) written.add(writeKeyOf(w));
+      }
+    }
     if (name === 'read_file') paths = [readPathArg(args)];
     else if (name === 'run_command') paths = pathsFromCommand(ownValue(args, 'command'));
     for (const p of paths) {
-      const r = parseSkillPath(p);
+      const r = locateSkillPath(p);
       if (!r || (name === 'run_command' && r.rel.length === 0)) continue;
-      const key = [r.skill, ...r.rel].join('\u0000');
-      if (seen.has(key)) continue;
+      const key = keyOf(r);
+      if (written.has(writeKeyOf(r)) || seen.has(key)) continue;
       seen.add(key);
-      reads.push(r);
+      reads.push({ skill: r.skill, rel: r.rel });
     }
   }
   return reads;

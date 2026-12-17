@@ -31,6 +31,7 @@ export {
   notContains,
   notContainsInSource,
   matches,
+  notMatches,
   judge,
   ranCommand,
   ranCommandWithFlags,

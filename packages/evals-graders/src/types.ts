@@ -134,13 +134,19 @@ export interface GraderDef {
    */
   context?: string;
   /**
-   * contains / not_contains / not_contains_in_source / matches only. When true, comments
+   * contains / not_contains / not_contains_in_source / matches / not_matches. When true, comments
    * are stripped from source files before searching (string literals kept), so
    * the needle (or regex) matches real code but not a mention in a line or block comment.
    * Defaults to false (search raw file text, unchanged). Only affects the file
    * corpus, not the agent reply.
    */
   ignoreComments?: boolean;
+  /**
+   * matches / not_matches only. When true, config and documentation files
+   * (`.env*`, json, yaml, md, ...) are skipped, same filter as
+   * `not_contains_in_source`. Only affects the file corpus, not the agent reply.
+   */
+  sourceOnly?: boolean;
 }
 
 export interface GraderOptions {
@@ -155,6 +161,11 @@ export interface GraderOptions {
    * See `GraderDef.ignoreComments`. Defaults to false.
    */
   ignoreComments?: boolean;
+  /**
+   * matches / notMatches only: skip config and docs files (`.env*`, json, yaml,
+   * md, ...). See `GraderDef.sourceOnly`. Defaults to false.
+   */
+  sourceOnly?: boolean;
 }
 
 /** Levels valid for event-based graders (agent-only — no tool calls exist in baseline). */

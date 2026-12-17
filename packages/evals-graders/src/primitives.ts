@@ -69,6 +69,26 @@ export function matches(
     // caseSensitive: true to require an exact-case match.
     caseSensitive: options.caseSensitive,
     source: options.source,
+    sourceOnly: options.sourceOnly,
+    ignoreComments: options.ignoreComments,
+  };
+}
+
+/** Inverse of `matches`: passes when the regex is absent. Takes the same options. */
+export function notMatches(
+  pattern: string,
+  description?: string,
+  level?: GraderLevel,
+  options: GraderOptions = {},
+): GraderDef {
+  return {
+    kind: 'not_matches',
+    pattern,
+    name: description ?? `not_matches /${pattern}/`,
+    level,
+    caseSensitive: options.caseSensitive,
+    source: options.source,
+    sourceOnly: options.sourceOnly,
     ignoreComments: options.ignoreComments,
   };
 }
