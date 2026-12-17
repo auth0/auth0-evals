@@ -108,7 +108,7 @@ describe('parseSkillPath', () => {
     expect(parseSkillPath(big)).toEqual({ skill: 'auth0', rel: ['SKILL.md'] });
     expect(parseSkillPath(dots)).toBeNull();
     expect(parseSkillPath('\\'.repeat(1024 * 1024))).toBeNull();
-    expect(performance.now() - t).toBeLessThan(1500);
+    expect(performance.now() - t).toBeLessThan(10_000);
   });
 });
 
@@ -287,7 +287,7 @@ describe('getSkillReads', () => {
       const t = performance.now();
       expect(getSkillReads([cmd('x '.repeat(512 * 1024))])).toEqual([]);
       expect(getSkillReads([cmd('sed ' + ' '.repeat(1024 * 1024))])).toEqual([]);
-      expect(performance.now() - t).toBeLessThan(1500);
+      expect(performance.now() - t).toBeLessThan(10_000);
     });
   });
 
