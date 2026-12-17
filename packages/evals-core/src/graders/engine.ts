@@ -164,11 +164,36 @@ export interface RunGradersOptions {
   previousJudges?: JudgeVerdicts;
   /** Drop judge graders before anything runs: no evidence is built and no LLM is called. */
   skipJudges?: boolean;
+  /** The run's tools (e.g. `skills`, `mcp`). A def whose `requiresTools` are not all listed is dropped; `undefined` means no filtering. */
+  tools?: string[];
 }
 
-/** The graders a run executes: `graderDefs` filtered by level (ungraded-level defs always run). */
-export function activeGraders(graderDefs: GraderDef[], allowedLevels?: Set<GraderLevel>): GraderDef[] {
-  return allowedLevels ? graderDefs.filter((g) => g.level === undefined || allowedLevels.has(g.level)) : graderDefs;
+const toolsSatisfied = (g: GraderDef, tools: string[] | undefined): boolean =>
+  tools === undefined || !g.requiresTools || g.requiresTools.every((t) => tools.includes(t));
+
+/**
+ * The graders a run executes: `graderDefs` filtered by level (ungraded-level defs always run)
+ * and by `requiresTools` (when `tools` is given).
+ */
+export function activeGraders(
+  graderDefs: GraderDef[],
+  allowedLevels?: Set<GraderLevel>,
+  tools?: string[],
+): GraderDef[] {
+  const leveled = allowedLevels
+    ? graderDefs.filter((g) => g.level === undefined || allowedLevels.has(g.level))
+    : graderDefs;
+  return leveled.filter((g) => toolsSatisfied(g, tools));
+}
+
+/** Names of the level-active graders dropped because their `requiresTools` are not all in `tools`. */
+export function skippedForTools(
+  graderDefs: GraderDef[],
+  allowedLevels: Set<GraderLevel> | undefined,
+  tools: string[] | undefined,
+): string[] {
+  const leveled = activeGraders(graderDefs, allowedLevels);
+  return leveled.filter((g) => !toolsSatisfied(g, tools)).map((g) => g.name);
 }
 
 export async function runGraders(
@@ -192,7 +217,7 @@ export async function runGraders(
   const judgeMaxCodeChars = config.judge.maxCodeChars ?? 65_536;
   const judgeMaxTokens = config.judge.maxTokens ?? JUDGE_DEFAULT_MAX_TOKENS;
   const judgeBaseUrl = config.proxy.baseUrl;
-  const leveled = activeGraders(graderDefs, allowedLevels);
+  const leveled = activeGraders(graderDefs, allowedLevels, options?.tools);
   const active = options?.skipJudges ? leveled.filter((g) => g.kind !== 'judge') : leveled;
 
   const hasTextGraders = active.some((g) => g.kind !== 'event' && g.kind !== 'tenant_state');

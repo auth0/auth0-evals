@@ -75,6 +75,7 @@ import {
   maskWorkspaceSecrets,
   agentGraderDefs,
   activeGraders,
+  skippedForTools,
 } from '@a0/evals-core';
 import type {
   EvalConfig,
@@ -355,10 +356,23 @@ export interface GradeJudgeSettings {
 }
 
 /** The grader engine options for the judge settings, or `undefined` when every judge runs. */
-function graderOptionsFor(settings: GradeJudgeSettings | undefined): RunGradersOptions | undefined {
-  if (settings?.judges === 'none') return { skipJudges: true };
-  if (settings?.judges === 'changed' && settings.previousJudges) return { previousJudges: settings.previousJudges };
-  return undefined;
+function graderOptionsFor(settings: GradeJudgeSettings | undefined, tools?: string[]): RunGradersOptions | undefined {
+  const withTools = (o: RunGradersOptions): RunGradersOptions => (tools ? { ...o, tools } : o);
+  if (settings?.judges === 'none') return withTools({ skipJudges: true });
+  if (settings?.judges === 'changed' && settings.previousJudges) {
+    return withTools({ previousJudges: settings.previousJudges });
+  }
+  return tools ? { tools } : undefined;
+}
+
+/** `{ skipped_graders }` for the level-active graders dropped by `requiresTools`; omitted when none. */
+function skippedGradersField(
+  graders: GraderDef[],
+  levels: Parameters<typeof activeGraders>[1],
+  options: RunGradersOptions | undefined,
+): { skipped_graders?: string[] } {
+  const skipped = skippedForTools(graders, levels, options?.tools);
+  return skipped.length > 0 ? { skipped_graders: skipped } : {};
 }
 
 /** `{ skipped_judges }` when judges were skipped and at least one would have run at these levels. */
@@ -368,7 +382,7 @@ function skippedJudgesField(
   options: RunGradersOptions | undefined,
 ): { skipped_judges?: number } {
   if (!options?.skipJudges) return {};
-  const skipped = activeGraders(graders, levels).filter((g) => g.kind === 'judge').length;
+  const skipped = activeGraders(graders, levels, options.tools).filter((g) => g.kind === 'judge').length;
   return skipped > 0 ? { skipped_judges: skipped } : {};
 }
 
@@ -400,7 +414,7 @@ async function gradeAgentRun(
   let graderResults: Awaited<ReturnType<typeof runGraders>> = [];
   const graderDefs = agentGraderDefs(evalDef);
   const agentLevels = tools.includes('mcp') ? AGENT_MCP_LEVELS : AGENT_LEVELS;
-  const graderOptions = graderOptionsFor(judgeSettings);
+  const graderOptions = graderOptionsFor(judgeSettings, tools);
   if (graderDefs.length > 0) {
     graderResults = await runGraders(
       graderDefs,
@@ -448,6 +462,7 @@ async function gradeAgentRun(
       ...serialiseAgent(evalDef, safeRecord, safeScored, graderResults, resolvedModel, 'agent', tools, recommendations),
       agent_type: agentType,
       ...skippedJudgesField(graderDefs, agentLevels, graderOptions),
+      ...skippedGradersField(graderDefs, agentLevels, graderOptions),
     },
     knownSecrets,
   );

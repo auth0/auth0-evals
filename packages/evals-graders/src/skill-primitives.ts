@@ -85,6 +85,7 @@ export function skillActivated(
     kind: 'event',
     name: description ?? `activated skill '${skill}'`,
     level,
+    requiresTools: ['skills'],
     predicate: (toolCalls: EventToolCall[]) => isActivated(toolCalls, skill),
   };
 }
@@ -126,6 +127,7 @@ export function readSkillReference(
     kind: 'event',
     name: description ?? `read skill reference ${label(refs)}`,
     level,
+    requiresTools: ['skills'],
     predicate: (toolCalls: EventToolCall[]) => hasReadAny(toolCalls, refs, skill),
   };
 }

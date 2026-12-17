@@ -713,4 +713,40 @@ describe('runGradePhase — regrade only changed judges', () => {
     expect(judgeRequests).toEqual([]);
     expect(readFileSync(first.outputPath, 'utf-8')).toBe(before);
   });
+
+  it('serialises skipped_graders in arm C and counts them in neither passed nor total (UNIT-47)', async () => {
+    const root = makeRegradeRoot([{ question: A, level: 'L4' }]);
+    writeFileSync(
+      join(root, regradeConfig.path, 'graders.ts'),
+      `import { contains, skillActivated, readSkillReference, skillNotActivated, GraderLevel } from ${JSON.stringify(pathToFileURL(GRADERS_ABS_PATH).href)};
+export function defineGraders() {
+  return [
+    contains('Auth0Provider', { level: GraderLevel.L1 }),
+    skillActivated('auth0', 'skill: activated'),
+    readSkillReference('SKILL.md', 'skill: read SKILL.md'),
+    skillNotActivated('auth0', 'skill: not activated'),
+  ];
+}
+`,
+    );
+    const artifacts = join(root, 'art');
+    writeAgentArtifact(artifacts); // tools: [] = arm C
+    const { result } = await regrade(root, artifacts, 'armc.json', { judges: 'none' });
+    expect(result).toMatchObject({
+      skipped_graders: ['skill: activated', 'skill: read SKILL.md'],
+      grader_pass_rate: 1,
+    });
+    expect(graders(result)).toHaveLength(2);
+    expect(graders(result)[1]!.name).toBe('skill: not activated');
+    expect(result).not.toHaveProperty('skipped_judges');
+  });
+
+  it('omits skipped_graders when no grader is gated', async () => {
+    const root = makeRegradeRoot(threeJudges);
+    const artifacts = join(root, 'art');
+    writeAgentArtifact(artifacts);
+    const { result } = await regrade(root, artifacts, 'plain.json', { judges: 'none' });
+    expect(result).not.toHaveProperty('skipped_graders');
+    expect((result as { skipped_judges?: number }).skipped_judges).toBe(3);
+  });
 });
