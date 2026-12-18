@@ -106,8 +106,12 @@ export function defineGraders() {
           'getSignupChallenge / getLoginChallenge / getTokenWithPasskey (see src/passkey/PasskeyApiClient.ts, ' +
           're-exported from @auth0/auth0-spa-js). So `auth0.passkey.signup()` and `auth0.passkey.login()` are ' +
           'real, documented APIs — NOT an invented namespace, and native passkey login is NOT limited to ' +
-          'auth0-js/Universal Login or the my-account enrollment API. These APIs and useRefreshTokens are real, ' +
-          'not fabricated. Grade the integration, not whether the symbols exist.',
+          'auth0-js/Universal Login or the my-account enrollment API. PasskeyApiClient also has ' +
+          '`continueSignup(verification)` (src/passkey/PasskeyApiClient.ts), and `signup()` throws ' +
+          '`PasskeyVerificationRequiredError` (src/errors.ts, exported from the package index) when the connection ' +
+          'requires verified email/phone; the app collects the OTP codes and calls `continueSignup`. Using or ' +
+          'catching them is correct. These APIs and useRefreshTokens are real, not fabricated. Grade the ' +
+          'integration, not whether the symbols exist.',
       },
     ),
   ];

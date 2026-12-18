@@ -91,8 +91,12 @@ export function defineGraders() {
           'exported from @auth0/auth0-react (MfaRequiredError is re-exported from src/index.tsx and the ' +
           "SDK's own EXAMPLES.md imports it: import { useAuth0, MfaRequiredError } from '@auth0/auth0-react'). " +
           'So catching MfaRequiredError alongside the passkey errors is correct and MUST NOT be flagged as an ' +
-          'unexported symbol. These APIs and the useRefreshTokens Auth0Provider prop are real, not fabricated. ' +
-          'Grade the integration, not whether the symbols exist.',
+          'unexported symbol. passkey.continueSignup(verification) and PasskeyVerificationRequiredError are ' +
+          'also real: when the connection requires verified email/phone, passkey.signup throws ' +
+          'PasskeyVerificationRequiredError, the app collects the OTP codes, and passkey.continueSignup finishes the ' +
+          'signup (exported from src/index.tsx, implemented in src/auth0-provider.tsx; re-exported from ' +
+          '@auth0/auth0-spa-js). Using or catching them is correct. These APIs and the useRefreshTokens ' +
+          'Auth0Provider prop are real, not fabricated. Grade the integration, not whether the symbols exist.',
       },
     ),
   ];
