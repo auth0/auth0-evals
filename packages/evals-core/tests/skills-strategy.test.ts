@@ -695,3 +695,143 @@ describe('CopySkillsStrategy', () => {
     );
   });
 });
+
+// ── UNIT-59: skill SHA pin ────────────────────────────────────────────────────
+
+describe('UNIT-59 skill pin', () => {
+  const SHA = 'c338c2a7c814f4cb500431ff2516179f7e00359f';
+  const URL = 'https://example.com/repo.git';
+
+  async function gitCalls() {
+    const cp = vi.mocked(await import('node:child_process'));
+    return vi.mocked(cp.execFileSync as (...args: unknown[]) => unknown).mock.calls.map((c) => c[1] as string[]);
+  }
+
+  async function makeManager(branch: string) {
+    const { SkillsManager } = await importConfig();
+    return new SkillsManager({ localDirs: [], remoteRepos: [{ url: URL, localPath: 'remote', branch }] });
+  }
+
+  it('40-hex branch on a fresh dir uses init/fetch/checkout, not clone --branch', async () => {
+    const fs = vi.mocked(await import('node:fs'));
+    fs.existsSync.mockReturnValue(false);
+    const manager = await makeManager(SHA);
+
+    expect(await manager.ensureAllCloned()).toBe(true);
+
+    expect(await gitCalls()).toEqual([
+      ['init'],
+      ['remote', 'add', 'origin', URL],
+      ['fetch', '--depth', '1', 'origin', SHA],
+      ['checkout', '--force', 'FETCH_HEAD'],
+    ]);
+  });
+
+  it('40-hex branch on an existing clone refreshes with fetch/checkout', async () => {
+    const fs = vi.mocked(await import('node:fs'));
+    fs.existsSync.mockReturnValue(true);
+    const manager = await makeManager(SHA);
+
+    await manager.ensureAllCloned();
+
+    expect(await gitCalls()).toEqual([
+      ['fetch', '--depth', '1', 'origin', SHA],
+      ['checkout', '--force', 'FETCH_HEAD'],
+    ]);
+  });
+
+  it('a named branch or a short/uppercase hex still uses clone --branch', async () => {
+    const fs = vi.mocked(await import('node:fs'));
+    fs.existsSync.mockReturnValue(false);
+    for (const branch of ['main', 'c338c2a', SHA.toUpperCase()]) {
+      const cp = vi.mocked(await import('node:child_process'));
+      vi.mocked(cp.execFileSync as (...args: unknown[]) => unknown).mockClear();
+      const manager = await makeManager(branch);
+      await manager.ensureAllCloned();
+      expect((await gitCalls())[0]).toEqual(['clone', '--depth', '1', '--branch', branch, URL, expect.any(String)]);
+    }
+  });
+
+  it('a failed pinned clone removes the half-initialised dir and reports unavailable', async () => {
+    const cp = vi.mocked(await import('node:child_process'));
+    const fs = vi.mocked(await import('node:fs'));
+    fs.existsSync.mockReturnValue(false);
+    fs.rmSync.mockClear();
+    vi.mocked(cp.execFileSync as (...args: unknown[]) => unknown).mockImplementation((_c, args) => {
+      if ((args as string[])[0] === 'fetch') throw new Error('not our ref');
+      return '';
+    });
+    const manager = await makeManager(SHA);
+
+    expect(await manager.ensureAllCloned()).toBe(false);
+    expect(manager.hasCloneFailure()).toBe(true);
+    expect(fs.rmSync).toHaveBeenCalled();
+  });
+
+  it('getSkillsCommit returns the rev-parse HEAD of the clone dir', async () => {
+    const cp = vi.mocked(await import('node:child_process'));
+    vi.mocked(cp.execFileSync as (...args: unknown[]) => unknown).mockReturnValue(Buffer.from(`${SHA}\n`));
+    const manager = await makeManager(SHA);
+
+    expect(manager.getSkillsCommit()).toBe(SHA);
+    expect(await gitCalls()).toEqual([['rev-parse', 'HEAD']]);
+  });
+
+  it('getSkillsCommit is undefined when git fails, prints junk, or no remote is configured', async () => {
+    const cp = vi.mocked(await import('node:child_process'));
+    const exec = vi.mocked(cp.execFileSync as (...args: unknown[]) => unknown);
+    const manager = await makeManager(SHA);
+    exec.mockImplementation(() => {
+      throw new Error('not a repo');
+    });
+    expect(manager.getSkillsCommit()).toBeUndefined();
+    exec.mockReturnValue('garbage');
+    expect(manager.getSkillsCommit()).toBeUndefined();
+    const { SkillsManager } = await importConfig();
+    expect(new SkillsManager({ localDirs: ['skills'] }).getSkillsCommit()).toBeUndefined();
+  });
+
+  describe('clone failure handling', () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    async function failClone() {
+      const cp = vi.mocked(await import('node:child_process'));
+      const fs = vi.mocked(await import('node:fs'));
+      // No .git (so a fresh clone is attempted), but the skill dir resolves.
+      fs.existsSync.mockImplementation((p: unknown) => typeof p === 'string' && !p.endsWith('.git'));
+      vi.mocked(cp.execFileSync as (...args: unknown[]) => unknown).mockImplementation(() => {
+        throw new Error('network down');
+      });
+    }
+
+    it('throws when CI=true and the remote clone failed', async () => {
+      vi.stubEnv('CI', 'true');
+      await failClone();
+      const { copySkillsToWorkspace } = await importSkills();
+      await expect(copySkillsToWorkspace(makeEvalDef({ skills: ['auth0-react'] }), '/tmp/ws')).rejects.toThrow(
+        /clone\/pull failed/,
+      );
+    });
+
+    it('warns and continues locally when CI is not true', async () => {
+      vi.stubEnv('CI', '');
+      await failClone();
+      const { copySkillsToWorkspace } = await importSkills();
+      await expect(copySkillsToWorkspace(makeEvalDef({ skills: ['auth0-react'] }), '/tmp/ws')).resolves.toBeDefined();
+    });
+
+    it('throws in CI when a pull fails and only a stale checkout remains', async () => {
+      vi.stubEnv('CI', 'true');
+      const cp = vi.mocked(await import('node:child_process'));
+      vi.mocked(cp.execFileSync as (...args: unknown[]) => unknown).mockImplementation(() => {
+        throw new Error('fetch failed');
+      });
+      const { copySkillsToWorkspace } = await importSkills();
+      await expect(copySkillsToWorkspace(makeEvalDef({ skills: ['auth0-react'] }), '/tmp/ws')).rejects.toThrow(
+        /clone\/pull failed/,
+      );
+    });
+  });
+});

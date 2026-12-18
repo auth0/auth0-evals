@@ -111,6 +111,8 @@ export interface AgentJobResult {
   agent_type?: AgentType;
   /** Tools that were enabled for this run (e.g. `["skills"]`). */
   tools: string[];
+  /** Commit of the remote skills repo the run used (`git rev-parse HEAD`); absent without skills or when unreadable. */
+  skills_commit?: string;
   /** Opaque session identifier for correlation. */
   session_id: string;
   /** Terminal status of the agent loop. */

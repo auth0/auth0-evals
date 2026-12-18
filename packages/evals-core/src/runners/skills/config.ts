@@ -18,6 +18,8 @@ export class SkillsManager {
   readonly localDirs: string[];
   readonly remoteRepos: RemoteSkillRepo[];
   private readonly clonePromises = new Map<string, Promise<boolean>>();
+  /** Keys of remote repos whose last clone or update failed (a stale checkout may still be in use). */
+  private readonly failedRepos = new Set<string>();
 
   constructor(config: SkillsConfig) {
     this.localDirs = (config.localDirs ?? []).map((d) => resolve(d));
@@ -35,6 +37,33 @@ export class SkillsManager {
     if (this.remoteRepos.length === 0) return true;
     const results = await Promise.all(this.remoteRepos.map((repo) => this.ensureRepoCloned(repo)));
     return results.some((r) => r);
+  }
+
+  /** True when the last clone or update of any remote repo failed, even if a stale checkout is usable. */
+  hasCloneFailure(): boolean {
+    return this.failedRepos.size > 0;
+  }
+
+  /**
+   * Commit the first remote skills repo is checked out at (`git rev-parse HEAD` in its clone
+   * directory), or undefined when there is no remote repo or it cannot be read.
+   */
+  getSkillsCommit(): string | undefined {
+    const repo = this.remoteRepos[0];
+    if (!repo) return undefined;
+    try {
+      const out = execFileSync('git', ['rev-parse', 'HEAD'], {
+        stdio: 'pipe',
+        timeout: SkillsManager.GIT_TIMEOUT_MS,
+        cwd: this.getRepoCloneDir(repo),
+      });
+      const sha = String(out ?? '')
+        .trim()
+        .toLowerCase();
+      return SkillsManager.SHA_PATTERN.test(sha) ? sha : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   /**
@@ -117,7 +146,11 @@ export class SkillsManager {
     if (!promise) {
       promise = this.doCloneRepo(repo).then(({ available, fresh }) => {
         // Allow retry when clone failed or update failed (stale fallback)
-        if (!fresh) this.clonePromises.delete(key);
+        if (fresh) this.failedRepos.delete(key);
+        else {
+          this.clonePromises.delete(key);
+          this.failedRepos.add(key);
+        }
         return available;
       });
       this.clonePromises.set(key, promise);
@@ -127,6 +160,8 @@ export class SkillsManager {
 
   private static readonly GIT_TIMEOUT_MS = 30_000;
   private static readonly ALLOWED_URL_PREFIXES = ['https://', 'ssh://', 'git@'];
+  /** A full commit SHA cannot be used with `git clone --branch`; it needs init + fetch + checkout. */
+  private static readonly SHA_PATTERN = /^[0-9a-f]{40}$/;
   private static readonly INVALID_BRANCH_PATTERN = /[\s:]/;
 
   /**
@@ -182,8 +217,20 @@ export class SkillsManager {
       return { available: false, fresh: false };
     }
     const hadExistingClone = existsSync(join(cloneDir, '.git'));
+    const pinned = branch !== null && SkillsManager.SHA_PATTERN.test(branch);
     try {
-      if (hadExistingClone) {
+      if (pinned) {
+        if (!hadExistingClone) {
+          if (existsSync(cloneDir)) {
+            rmSync(cloneDir, { recursive: true, force: true });
+          }
+          mkdirSync(cloneDir, { recursive: true });
+          execFileSync('git', ['init'], { ...opts, cwd: cloneDir });
+          execFileSync('git', ['remote', 'add', 'origin', repo.url], { ...opts, cwd: cloneDir });
+        }
+        execFileSync('git', ['fetch', '--depth', '1', 'origin', branch], { ...opts, cwd: cloneDir });
+        execFileSync('git', ['checkout', '--force', 'FETCH_HEAD'], { ...opts, cwd: cloneDir });
+      } else if (hadExistingClone) {
         // fetch+reset is more reliable than pull for shallow clones
         const fetchArgs = ['fetch', '--depth', '1', 'origin'];
         if (branch) fetchArgs.push('--', `refs/heads/${branch}`);
@@ -201,6 +248,10 @@ export class SkillsManager {
       }
       return { available: true, fresh: true };
     } catch (e) {
+      if (pinned && !hadExistingClone) {
+        // Do not leave a half-initialised repo that the next run would treat as a usable clone.
+        rmSync(cloneDir, { recursive: true, force: true });
+      }
       if (hadExistingClone) {
         // Update failed but stale clone is still usable for skill resolution
         logger.warn(`[skills] Failed to update ${repo.url} — using existing (possibly stale) checkout`);
