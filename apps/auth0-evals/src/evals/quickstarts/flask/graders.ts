@@ -60,7 +60,9 @@ export function defineGraders() {
     judge(
       'Does the app implement login, callback, profile, and logout routes using auth0-server-python, ' +
         'protect the /profile route so it requires login, and include a route that calls an external API ' +
-        'using an access token?',
+        'using an access token? ' +
+        'The Auth0 quickstart uses simple in-memory state and transaction store classes for a development app; ' +
+        'accept them and do not fail the code for lacking persistence.',
       GraderLevel.L4,
     ),
 
@@ -74,7 +76,8 @@ export function defineGraders() {
     judge(
       'Does the solution use current auth0-server-python patterns? ' +
         'Specifically: does it import ServerClient from auth0_server_python, ' +
-        'define concrete state and transaction store classes locally (subclassing StateStore/TransactionStore from the SDK), ' +
+        'define state and transaction store classes locally (subclassing StateStore/TransactionStore from the SDK, ' +
+        "or the quickstart's simple in-memory classes for a development app), " +
         'and configure authorization_params with audience and scope?',
       GraderLevel.L5,
     ),
@@ -85,7 +88,9 @@ export function defineGraders() {
         'It should configure a ServerClient with credentials from env vars, ' +
         'implement login, callback, profile, and logout routes, ' +
         'protect the /profile route so it requires authentication, ' +
-        'and use the access token to call an external API with audience https://api.barkbook.com.',
+        'and use the access token to call an external API with audience https://api.barkbook.com. ' +
+        'The Auth0 quickstart uses simple in-memory state and transaction store classes for a development app; ' +
+        'accept them and do not fail the code for lacking persistence.',
     ),
   ];
 }
