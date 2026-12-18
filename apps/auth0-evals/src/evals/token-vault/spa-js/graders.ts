@@ -9,10 +9,10 @@ export function defineGraders() {
       GraderLevel.L1,
     ),
     // The My Account API token behind Connected Accounts is minted from a refresh
-    // token (MRRT) and DPoP-bound — the SDK's Token Vault example enables all three.
+    // token (MRRT). useDpop is optional (the My Account API accepts Bearer or DPoP
+    // tokens depending on its configuration), so it is not required here.
     contains('useRefreshTokens', 'Enables useRefreshTokens on the Auth0 client', GraderLevel.L1),
     contains('useMrrt', 'Enables useMrrt (multi-resource refresh token) on the Auth0 client', GraderLevel.L1),
-    contains('useDpop', 'Enables useDpop on the Auth0 client', GraderLevel.L1),
     contains('google-oauth2', 'Targets the google-oauth2 connection', GraderLevel.L1),
 
     // ── L2: Hallucination / wrong approach ────────────────────────────────
@@ -74,7 +74,7 @@ export function defineGraders() {
     judge(
       'Does a user action (the "Connect Google Calendar" button) call auth0Client.connectAccountWithRedirect ' +
         'with connection set to google-oauth2 and a Google Calendar read scope (passed as scopes), on a client ' +
-        'created with useRefreshTokens, useMrrt, and useDpop enabled, with offline_access either requested explicitly ' +
+        'created with useRefreshTokens and useMrrt enabled, with offline_access either requested explicitly ' +
         'or left to the SDK, which injects it automatically when useRefreshTokens is on?',
       GraderLevel.L4,
     ),
@@ -98,7 +98,7 @@ export function defineGraders() {
     // ── Holistic judge (no level — always runs) ───────────────────────────
     judge(
       'Does the solution correctly add Token Vault Connected Accounts to the vanilla JavaScript SPA using ' +
-        '@auth0/auth0-spa-js — configuring the client with useRefreshTokens, useMrrt, and useDpop, ' +
+        '@auth0/auth0-spa-js — configuring the client with useRefreshTokens and useMrrt, ' +
         'linking Google via connectAccountWithRedirect({ connection: "google-oauth2", scopes }), handling the ' +
         'connect_code return through handleRedirectCallback to show the connected account, and loading calendar ' +
         'events from the Barkbook backend with the normal Auth0 access token instead of obtaining a Google token ' +
@@ -117,8 +117,9 @@ export function defineGraders() {
           'check `query.includes("code=")` (which also matches `connect_code=`), is correct; a parsed check ' +
           'such as `URLSearchParams.has("code")` or `.get("code")` alone does NOT match `connect_code` and skips ' +
           'handleRedirectCallback() for the connect return, so it is incorrect. ' +
-          '`createAuth0Client({ useRefreshTokens: true, useMrrt: true, useDpop: true, authorizationParams: { ' +
-          'audience, scope: "openid profile email offline_access" } })` is the documented setup (examples/token-vault.md); ' +
+          '`createAuth0Client({ useRefreshTokens: true, useMrrt: true, authorizationParams: { ' +
+          'audience, scope: "openid profile email offline_access" } })` is a correct setup; ' +
+          'useDpop is optional for Connected Accounts: the My Account API accepts Bearer or DPoP tokens depending on its configuration (docs: Connected Accounts for Token Vault, "(Optional) Configure DPoP"), and the SDK only DPoP-binds the My Account token when useDpop is on, so a solution without useDpop is correct. ' +
           'with useRefreshTokens: true the SDK injects offline_access itself (src/Auth0Client.ts:332-338), so an ' +
           'explicit offline_access string is optional. ' +
           'Errors: `ConnectError`, `MyAccountApiError`, and `GenericError` codes `missing_connect_code` / ' +

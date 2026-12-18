@@ -121,11 +121,14 @@ export function defineGraders() {
         'creating a new account through login(passkey:challenge:)?',
       GraderLevel.L4,
     ),
+    // A repo with no Xcode project can only state this requirement, in a comment or the agent's reply:
+    // the judge drops .md files, so it must also read the reply for an explicit instruction to count.
     judge(
       'Does the solution set up (or explicitly call out as required) the Associated Domains capability with a ' +
         'webcredentials entitlement for the Auth0 domain, without which the OS will refuse the passkey ceremony? ' +
         'An entitlements change or an explicit instruction to add it both count.',
       GraderLevel.L4,
+      { source: 'both' },
     ),
 
     // ── L5: Current API patterns ──────────────────────────────────────────
