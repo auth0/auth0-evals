@@ -20,7 +20,7 @@
     "@a0/evals-graders": "*",
     "@a0/evals-reporter": "*",
     "commander": "^15.1.0",
-    "express-rate-limit": "^8.7.5"
+    "express-rate-limit": "^8.7.6"
   },
   "devDependencies": {
     "@types/node": "^26.6.11"
