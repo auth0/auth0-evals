@@ -253,6 +253,8 @@ async function executeAgentRun(
   const { runCompileCommand } = await import('@a0/evals-core');
   const runner = getRunner(agentType);
   const preparedEval = tools.includes('skills') ? await runner.prepareSkills(evalDef, workspace) : evalDef;
+  // Read the commit when the skills are copied: a later refresh of the shared checkout must not change it.
+  const skillsCommit = tools.includes('skills') ? getSkillsManager().getSkillsCommit() : undefined;
   const { record, resolvedModel } = await runner.run({ evalDef: preparedEval, workspace, model, tools, apiKey });
   // Runs at the agent-exit boundary, before the compile command can touch the tenant.
   await onAgentExit?.();
@@ -262,7 +264,6 @@ async function executeAgentRun(
       ? runCompileCommand(workspace, evalDef.compileCommand, { setupCommand: evalDef.setupCommand })
       : undefined;
 
-  const skillsCommit = tools.includes('skills') ? getSkillsManager().getSkillsCommit() : undefined;
   return { record, resolvedModel, compileResult, ...(skillsCommit ? { skillsCommit } : {}) };
 }
 

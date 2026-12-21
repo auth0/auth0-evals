@@ -39,12 +39,17 @@ export class SkillsManager {
 
   /**
    * Commit the skills came from: `git rev-parse HEAD` in the first remote repo's clone directory
-   * when a remote repo is configured, otherwise in the first local dir when it is a git checkout.
+   * when a remote repo is configured and that directory is a git checkout, otherwise in the first
+   * local dir when it is a git checkout.
    * Returns undefined when neither applies or git cannot read it. Read-only; never throws.
    */
   getSkillsCommit(): string | undefined {
     const repo = this.remoteRepos[0];
-    if (repo) return SkillsManager.readHeadCommit(this.getRepoCloneDir(repo));
+    if (repo) {
+      const cloneDir = this.getRepoCloneDir(repo);
+      // A plain directory inside another repository would report the enclosing repository's commit.
+      return existsSync(join(cloneDir, '.git')) ? SkillsManager.readHeadCommit(cloneDir) : undefined;
+    }
     const dir = this.localDirs[0];
     if (dir && existsSync(join(dir, '.git'))) return SkillsManager.readHeadCommit(dir);
     return undefined;

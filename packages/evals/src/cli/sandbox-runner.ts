@@ -122,8 +122,9 @@ async function main(): Promise<void> {
     }
     const runner = getRunner(agentType);
     const preparedEval = tools.includes('skills') ? await runner.prepareSkills(evalDef, workspace) : evalDef;
-    const { record, resolvedModel } = await runner.run({ evalDef: preparedEval, workspace, model, tools, apiKey });
+    // Read the commit when the skills are copied: a later refresh of the shared checkout must not change it.
     const skillsCommit = tools.includes('skills') ? getSkillsManager().getSkillsCommit() : undefined;
+    const { record, resolvedModel } = await runner.run({ evalDef: preparedEval, workspace, model, tools, apiKey });
 
     const compileResult =
       evalDef.compileCommand !== undefined
