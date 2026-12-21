@@ -22,6 +22,7 @@ vi.mock('@a0/evals-core', () => ({
   agentGraderDefs: vi.fn(),
   runCompileCommand: vi.fn(),
   runSetupCommand: vi.fn(),
+  configSkipReason: vi.fn(),
   AGENT_LEVELS: AGENT_LEVELS_FIXTURE,
 }));
 
@@ -37,6 +38,7 @@ import {
   agentGraderDefs,
   runCompileCommand,
   runSetupCommand,
+  configSkipReason,
 } from '@a0/evals-core';
 import { axisTranscriptToToolCalls } from '../src/adapter.js';
 import type { EvalDefinition } from '@a0/evals-core';
@@ -103,6 +105,15 @@ describe('runAuth0Graders', () => {
   it('throws when no eval matches the scenarioKey', async () => {
     mockDiscoverEvals.mockReturnValue([]);
     await expect(runAuth0Graders(makeResult(), BASE_OPTIONS)).rejects.toThrow('No eval found');
+  });
+
+  it('grades nothing when the eval configs exclude the agent configuration', async () => {
+    vi.mocked(configSkipReason).mockReturnValueOnce('runs only in [agent+skills], this run is agent');
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await expect(runAuth0Graders(makeResult(), BASE_OPTIONS)).resolves.toEqual([]);
+    expect(mockRunGraders).not.toHaveBeenCalled();
+    expect(log.mock.calls.flat().join(' ')).toContain('Skipping react_quickstart');
+    log.mockRestore();
   });
 
   it('throws when the loaded eval has a tenant fixture', async () => {

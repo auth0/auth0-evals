@@ -588,3 +588,53 @@ describe('resolveFixturePath', () => {
     expect(resolveFixturePath(config, root)).toBe(src);
   });
 });
+
+// ── configs frontmatter and skill grader gating ───────────────────────────────
+
+describe('loadEval - configs frontmatter', () => {
+  const SKILL_GRADERS = `import { skillActivated } from '${GRADERS_ABS_PATH}';
+export function defineGraders() {
+  return [skillActivated('auth0', 'skill: activated')];
+}
+`;
+
+  it('parses configs from frontmatter', async () => {
+    makeEvalDir(tmpBase, '---\nconfigs: [agent+skills]\n---\n## Task\nGo.\n');
+    expect((await loadEval(EVAL_CONFIG, tmpBase)).configs).toEqual(['agent+skills']);
+  });
+
+  it('leaves configs undefined when absent', async () => {
+    makeEvalDir(tmpBase);
+    expect((await loadEval(EVAL_CONFIG, tmpBase)).configs).toBeUndefined();
+  });
+
+  it('throws naming the eval for an unknown config', async () => {
+    makeEvalDir(tmpBase, '---\nconfigs: [agent+skils]\n---\n## Task\nGo.\n');
+    await expect(loadEval(EVAL_CONFIG, tmpBase)).rejects.toThrow(/my_eval.*agent\+skils/);
+  });
+
+  it('allows skill graders when configs is exactly [agent+skills]', async () => {
+    makeEvalDir(tmpBase, '---\nconfigs: [agent+skills]\n---\n## Task\nGo.\n', SKILL_GRADERS);
+    expect((await loadEval(EVAL_CONFIG, tmpBase)).graders).toHaveLength(1);
+  });
+
+  it.each([
+    ['no configs', '## Task\nGo.\n'],
+    ['agent only', '---\nconfigs: [agent]\n---\n## Task\nGo.\n'],
+    ['agent+mcp+skills', '---\nconfigs: [agent+mcp+skills]\n---\n## Task\nGo.\n'],
+    ['agent+skills and agent', '---\nconfigs: [agent+skills, agent]\n---\n## Task\nGo.\n'],
+  ])('throws naming eval and grader for a skill grader with %s', async (_label, prompt) => {
+    makeEvalDir(tmpBase, prompt, SKILL_GRADERS);
+    await expect(loadEval(EVAL_CONFIG, tmpBase)).rejects.toThrow(/my_eval.*skill: activated/);
+  });
+
+  it.each(['skillNotActivated', 'readSkillReference', 'notReadSkillReference'])('also gates %s', async (fn) => {
+    const arg = fn === 'skillNotActivated' ? '' : "'references/x/index.md'";
+    makeEvalDir(
+      tmpBase,
+      MINIMAL_PROMPT,
+      `import { ${fn} } from '${GRADERS_ABS_PATH}';\nexport function defineGraders() { return [${fn}(${arg})]; }\n`,
+    );
+    await expect(loadEval(EVAL_CONFIG, tmpBase)).rejects.toThrow(/my_eval/);
+  });
+});

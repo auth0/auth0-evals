@@ -75,6 +75,7 @@ import {
   maskWorkspaceSecrets,
   agentGraderDefs,
   activeGraders,
+  configSkipReason,
 } from '@a0/evals-core';
 import type {
   EvalConfig,
@@ -951,6 +952,47 @@ export function dropBaselineFixtureJobs(
   return kept;
 }
 
+/** A job not run because the eval's `configs` frontmatter does not list the run's configuration. */
+export interface SkippedJob {
+  evalId: string;
+  model: string;
+  mode: Mode;
+  tools: string[];
+  reason: string;
+}
+
+/**
+ * Splits jobs into those that run and those the eval's `configs` frontmatter excludes.
+ * Matching is exact: `agent+mcp+skills` does not satisfy `agent+skills`. Skipped jobs are
+ * not failures and produce no result, so they never reach a pass rate.
+ */
+export function dropUnlistedConfigJobs<T extends [EvalConfig, string, Mode, string[], AgentType]>(
+  jobs: T[],
+): { kept: T[]; skipped: SkippedJob[] } {
+  const kept: T[] = [];
+  const skipped: SkippedJob[] = [];
+  for (const job of jobs) {
+    const [evalCfg, model, mode, tools] = job;
+    const reason = configSkipReason(evalCfg.configs, mode, tools);
+    if (reason === undefined) kept.push(job);
+    else skipped.push({ evalId: evalCfg.id, model, mode, tools, reason });
+  }
+  return { kept, skipped };
+}
+
+/** Logs skipped jobs with their reason (once per eval and configuration). */
+export function logSkippedJobs(skipped: SkippedJob[], label = 'Skip'): void {
+  if (skipped.length === 0) return;
+  const seen = new Set<string>();
+  for (const s of skipped) {
+    const line = `  [${label}] ${s.evalId}: ${s.reason}`;
+    if (seen.has(line)) continue;
+    seen.add(line);
+    logger.info(line);
+  }
+  logger.info(`  [${label}] ${skipped.length} job(s) skipped by eval 'configs'; not counted as failures`);
+}
+
 // ── Main CLI entry point ──────────────────────────────────────────────────────
 
 export async function runCli(): Promise<void> {
@@ -1062,9 +1104,14 @@ export async function runCli(): Promise<void> {
     return;
   }
 
-  const jobs = dropBaselineFixtureJobs(buildJobList(registry, models, modes, tools, agentType), frameworkRoot);
+  const { kept: jobs, skipped: skippedJobs } = dropUnlistedConfigJobs(
+    dropBaselineFixtureJobs(buildJobList(registry, models, modes, tools, agentType), frameworkRoot),
+  );
+  logSkippedJobs(skippedJobs);
   if (jobs.length === 0) {
-    logger.warn('No jobs to run: tenant fixture evals run in agent mode only.');
+    logger.warn(
+      'No jobs to run: every job is skipped by eval `configs` or is a baseline job for a tenant fixture eval.',
+    );
     return;
   }
 
@@ -1411,7 +1458,17 @@ export async function runGradePhase(options: GradePhaseOptions): Promise<GradePh
     }
   }
 
-  const { selected: selectedRefs, superseded } = selectArtifacts(refs, evalIds, filters);
+  const { selected: inScopeRefs, superseded } = selectArtifacts(refs, evalIds, filters);
+  const configsById = new Map(registry.map((e) => [e.id, e.configs]));
+  const selectedRefs: typeof inScopeRefs = [];
+  const skippedArtifacts: SkippedJob[] = [];
+  for (const ref of inScopeRefs) {
+    const { evalId, model, mode, tools } = ref.manifest;
+    const reason = configSkipReason(configsById.get(evalId), mode, tools);
+    if (reason === undefined) selectedRefs.push(ref);
+    else skippedArtifacts.push({ evalId, model, mode, tools, reason });
+  }
+  logSkippedJobs(skippedArtifacts, 'Grade');
   for (const old of superseded) {
     logger.warn(`  [Grade] Skipping ${old.dir}: a newer artefact for the same eval/model/mode/tools exists`);
   }
@@ -1425,6 +1482,10 @@ export async function runGradePhase(options: GradePhaseOptions): Promise<GradePh
       unreadable++;
       logger.error(`  [ERROR] Cannot read artefact ${ref.dir}: ${e}`);
     }
+  }
+  if (selected.length === 0 && skippedArtifacts.length > 0 && unreadable === 0) {
+    logger.info('[Grade] Every selected artefact is skipped by eval `configs`; nothing to grade.');
+    return { results: [], outputPath: undefined, failed: false };
   }
   if (selected.length === 0) {
     logger.error(`[Config] No gradable run artefacts found under '${artifactDir}'.`);

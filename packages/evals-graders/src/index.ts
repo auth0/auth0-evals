@@ -1,7 +1,7 @@
 /** @a0/evals-graders — Grader primitives and type definitions for eval frameworks. */
 
 // Types
-export { GraderLevel } from './types.js';
+export { GraderLevel, isSkillGrader } from './types.js';
 export type {
   GraderResult,
   GraderDef,

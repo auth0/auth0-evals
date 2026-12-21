@@ -83,6 +83,7 @@ export function skillActivated(
   validateSkill(skill, 'skillActivated');
   return {
     kind: 'event',
+    skillPrimitive: true,
     name: description ?? `activated skill '${skill}'`,
     level,
     predicate: (toolCalls: EventToolCall[]) => isActivated(toolCalls, skill),
@@ -99,6 +100,7 @@ export function skillNotActivated(
   validateSkill(skill, 'skillNotActivated');
   return {
     kind: 'event',
+    skillPrimitive: true,
     name: description ?? `did not activate skill '${skill}'`,
     level,
     predicate: (toolCalls: EventToolCall[]) => !isActivated(toolCalls, skill),
@@ -124,6 +126,7 @@ export function readSkillReference(
   const refs = validateRefs(ref, skill, 'readSkillReference');
   return {
     kind: 'event',
+    skillPrimitive: true,
     name: description ?? `read skill reference ${label(refs)}`,
     level,
     predicate: (toolCalls: EventToolCall[]) => hasReadAny(toolCalls, refs, skill),
@@ -142,6 +145,7 @@ export function notReadSkillReference(
   const refs = validateRefs(ref, skill, 'notReadSkillReference');
   return {
     kind: 'event',
+    skillPrimitive: true,
     name: description ?? `did not read skill reference ${label(refs)}`,
     level,
     predicate: (toolCalls: EventToolCall[]) => !hasReadAny(toolCalls, refs, skill),

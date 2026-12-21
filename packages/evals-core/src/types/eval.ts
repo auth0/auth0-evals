@@ -8,6 +8,7 @@
 
 import type { FixtureDef, GraderDef } from '@a0/evals-graders';
 export type { GraderDef } from '@a0/evals-graders';
+import type { RunConfig } from '../run-config.js';
 
 export interface EvalDefinition {
   id: string;
@@ -36,5 +37,7 @@ export interface EvalDefinition {
    */
   fixture?: FixtureDef;
   skills: string[];
+  /** Run configurations from the `configs` frontmatter field; absent means every configuration. */
+  configs?: RunConfig[];
   metadata: Record<string, string>;
 }

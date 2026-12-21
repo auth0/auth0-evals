@@ -169,6 +169,23 @@ describe('replay', () => {
       return path;
     }
 
+    it('skips replay without opening a fixture when configs excludes agent', async () => {
+      const ok = await replayScripts(evalDef({ configs: ['agent+skills'] }), CREDENTIALS, [
+        { label: 'reference', kind: 'reference', path: script('r') },
+      ]);
+      expect(ok).toBe(true);
+      expect(mocks.openFixture).not.toHaveBeenCalled();
+      expect(allLogged()).toContain('skipped');
+    });
+
+    it('replays when configs lists agent', async () => {
+      mocks.openFixture.mockImplementation(async () => session());
+      await replayScripts(evalDef({ configs: ['agent'] }), CREDENTIALS, [
+        { label: 'reference', kind: 'reference', path: script('r2') },
+      ]);
+      expect(mocks.openFixture).toHaveBeenCalled();
+    });
+
     it('keeps going after a script that cannot run, reports it masked, and returns false', async () => {
       mocks.openFixture
         .mockRejectedValueOnce(new Error(`seed failed for ${SECRET}`))

@@ -115,7 +115,9 @@ export type {
 export type { EvalDefinition, GraderDef } from './types/eval.js';
 
 // Loader
-export { loadEval, resolveFixturePath } from './loader.js';
+export { loadEval, resolveFixturePath, assertSkillGradersGated } from './loader.js';
+export { RUN_CONFIGS, SKILLS_ONLY_CONFIGS, runConfigName, parseConfigs, configSkipReason } from './run-config.js';
+export type { RunConfig } from './run-config.js';
 export type { EvalConfig, LoadEvalOptions } from './loader.js';
 
 // Tenant fixtures
