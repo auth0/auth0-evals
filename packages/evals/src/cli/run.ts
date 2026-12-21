@@ -75,6 +75,7 @@ import {
   maskWorkspaceSecrets,
   agentGraderDefs,
   activeGraders,
+  getSkillsManager,
 } from '@a0/evals-core';
 import type {
   EvalConfig,
@@ -215,6 +216,8 @@ interface AgentRunOutput {
   record: RunRecord;
   resolvedModel: string;
   compileResult: CompileResult | undefined;
+  /** Commit the skills came from for this run (skills tool only). */
+  skillsCommit?: string;
 }
 
 /**
@@ -250,6 +253,8 @@ async function executeAgentRun(
   const { runCompileCommand } = await import('@a0/evals-core');
   const runner = getRunner(agentType);
   const preparedEval = tools.includes('skills') ? await runner.prepareSkills(evalDef, workspace) : evalDef;
+  // Read the commit when the skills are copied: a later refresh of the shared checkout must not change it.
+  const skillsCommit = tools.includes('skills') ? getSkillsManager().getSkillsCommit() : undefined;
   const { record, resolvedModel } = await runner.run({ evalDef: preparedEval, workspace, model, tools, apiKey });
   // Runs at the agent-exit boundary, before the compile command can touch the tenant.
   await onAgentExit?.();
@@ -259,7 +264,7 @@ async function executeAgentRun(
       ? runCompileCommand(workspace, evalDef.compileCommand, { setupCommand: evalDef.setupCommand })
       : undefined;
 
-  return { record, resolvedModel, compileResult };
+  return { record, resolvedModel, compileResult, ...(skillsCommit ? { skillsCommit } : {}) };
 }
 
 /**
@@ -445,7 +450,17 @@ async function gradeAgentRun(
 
   return redactKnownSecrets(
     {
-      ...serialiseAgent(evalDef, safeRecord, safeScored, graderResults, resolvedModel, 'agent', tools, recommendations),
+      ...serialiseAgent(
+        evalDef,
+        safeRecord,
+        safeScored,
+        graderResults,
+        resolvedModel,
+        'agent',
+        tools,
+        recommendations,
+        run.skillsCommit,
+      ),
       agent_type: agentType,
       ...skippedJudgesField(graderDefs, agentLevels, graderOptions),
     },
@@ -670,6 +685,7 @@ export async function runAgentPhaseJob(
           workspace,
           record: run.record,
           resolvedModel: run.resolvedModel,
+          ...(run.skillsCommit ? { skillsCommit: run.skillsCommit } : {}),
           compileResult: run.compileResult,
           skillFiles: resolveSkillFiles(evalDef, tools),
           ...(sealed ? { fixture: sealed.fixture } : {}),
@@ -752,7 +768,7 @@ export async function gradeArtifact(
     return await gradeAgentRun(
       evalDef,
       workspace,
-      { record, resolvedModel, compileResult },
+      { record, resolvedModel, compileResult, skillsCommit: artifact.manifest.skillsCommit },
       tools,
       apiKey,
       agentType,

@@ -134,3 +134,7 @@ Directories are checked in order — put your custom path first if you want it t
 ## Offline / no remote
 
 If you have no remote repos configured (or all clones fail), the manager logs a warning and resolves skills from local directories only. No network calls are made unless `remoteRepos` is configured.
+
+## Recorded skills commit
+
+Runs with the `skills` tool record the commit the skills came from as `skills_commit` in agent results and as `skillsCommit` in the artefact manifest. The value is read when the skills are prepared, before the run starts: `git rev-parse HEAD` of the first remote repo's checkout when `remoteRepos` is configured and that directory is a git checkout, otherwise of the first `localDirs` entry when that directory is a git checkout. The field is omitted when neither applies, when git cannot read the commit, or when the run does not use skills. Reading the commit does not change how skills are cloned or resolved.
