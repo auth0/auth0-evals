@@ -14,6 +14,7 @@ import {
   runCompileCommand,
   runSetupCommand,
   AGENT_LEVELS,
+  configSkipReason,
 } from '@a0/evals-core';
 import type { GraderResult } from '@a0/evals-graders';
 import type { RunResult } from '@netlify/axis';
@@ -36,7 +37,8 @@ export interface RunAuth0GradersOptions {
  * Discovers the eval matching result.scenarioKey, converts the AXIS transcript
  * to EventToolCall[], runs the compile command (and setup command, if declared)
  * or the setup command alone when there is no compile step, then grades the
- * workspace with L1-L4 graders (AGENT_LEVELS).
+ * workspace with L1-L4 graders (AGENT_LEVELS). Returns `[]`, grading nothing, when the eval's
+ * `configs` frontmatter does not list `agent`.
  */
 export async function runAuth0Graders(result: RunResult, options: RunAuth0GradersOptions): Promise<GraderResult[]> {
   const { frameworkRoot, evalsDir = 'src/evals', apiKey, judgeModel } = options;
@@ -58,6 +60,13 @@ export async function runAuth0Graders(result: RunResult, options: RunAuth0Grader
   // graded against a tenant it never prepared.
   if (evalDef.fixture) {
     throw new Error(`'${evalDef.id}' has a tenant fixture, which AXIS does not run; use npm run evals instead`);
+  }
+  // AXIS runs the `agent` configuration (no skills, no MCP): an eval that does not list it is not graded.
+  const skipReason = configSkipReason(evalDef.configs, 'agent', []);
+  if (skipReason !== undefined) {
+    // eslint-disable-next-line no-console
+    console.log(`[auth0-graders] Skipping ${evalDef.id}: ${skipReason}`);
+    return [];
   }
   const toolCalls = axisTranscriptToToolCalls(result.output.transcript);
 

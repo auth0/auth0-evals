@@ -87,6 +87,8 @@ Always resolve paths with `resolveInside(context.workspace, args.path)` — not 
 
 ## Grader levels
 
+`configs` in `PROMPT.md` frontmatter (e.g. `configs: [agent+skills]`) restricts an eval to the listed run configurations: `baseline`, `agent`, `agent+skills`, `agent+mcp`, `agent+mcp+skills` (named from `--mode` and `--tools` by `runConfigName`). Matching is exact, so `agent+mcp+skills` does not satisfy `agent+skills`. An eval outside its `configs` is skipped and logged with the reason; it is not a failure, has no result, and is not counted in pass rates. Replay and AXIS run the `agent` configuration and skip evals that do not list it. Omitted `configs` means every configuration. The skill primitives are allowed only in evals whose `configs` is exactly `[agent+skills]`; the loader throws naming the eval and grader otherwise. Name skill-behaviour graders with a `skill: ` prefix so reports can split them from job graders.
+
 Two authoring rules: **grade the artifact, not the explanation** (verify generated code compiles and calls real SDK methods — never grade prose); **if every model passes, the eval is broken** (tighten graders when all models score >90%).
 
 Every grader must have a `GraderLevel`. End every eval with one holistic `judge` with no level:
@@ -125,10 +127,10 @@ Use `notContainsInSource` (not `notContains`) when a value is allowed in config 
 | `noInventedCliInput(description?)` | No shell call's output holds the CLI's own "unknown command / unknown flag" diagnostics. Tenant data containing those words does not trip it — always L2. |
 | `tenantState(description, level, predicate)` | Asserts on the tenant state the eval's `fixture.ts` snapshotted before and after the run. `predicate` receives `{ pre, post, seeded }` and returns `true`, `false`, or a string failure reason (never put secrets in it). Needs a fixture with a `snapshot` hook, otherwise it fails — L4 or L5 required. |
 | `secretNotExposed(description?)` | The verifier credential and anything registered with `ctx.registerSecret` do not appear in tool call arguments or output, the final reply, or workspace files. Fails when no secret is known — always L3 (`security`). |
-| `skillActivated(skill?, description?, level?)` | Agent activated the skill (default `auth0`): a successful `skill` event whose `args.name` is the skill, or, for runners with no skill event (Codex), a successful read of `<install root>/skills/<skill>/SKILL.md`. Level defaults to L4 (L4 or L5). Runs whatever the tools config, so it fails in runs without `--tools skills`; use it only in evals that always run with skills. Throws on an empty skill name or one containing `/` or `\`. |
-| `skillNotActivated(skill?, description?, level?)` | Exact inverse of `skillActivated`. Same defaults, level rules and tools caveat. |
-| `readSkillReference(ref, description?, level?, { skill? })` | Agent successfully read a file under the skill folder. `ref` is a string or any-of array, relative to the skill folder (`references/framework-nextjs/index.md`); a folder ref (`references/framework-nextjs/`) matches everything under it. Matched by whole path segments; only paths under `.claude`, `.codex`, `.gemini`, `.github` or `.agents` `/skills/<skill>/` count; reads with a write operator, on the right of `\|\|`, or of a path an earlier event in the trace wrote (`write_file`, redirect, `tee`, `cp`/`mv` target) do not. Throws on an empty ref or array, a non-string, or a ref starting with `skills/` or the skill name. |
-| `notReadSkillReference(ref, description?, level?, { skill? })` | Inverse of `readSkillReference`: none of the refs were read. Same argument rules. |
+| `skillActivated(skill?, description?, level?)` | Agent activated the skill (default `auth0`): a successful `skill` event whose `args.name` is the skill, or, for runners with no skill event (Codex), a successful read of `<install root>/skills/<skill>/SKILL.md`. Level defaults to L4 (L4 or L5). Allowed only in evals with `configs: [agent+skills]` in `PROMPT.md` (the loader throws otherwise). Throws on an empty skill name or one containing `/` or `\`. |
+| `skillNotActivated(skill?, description?, level?)` | Exact inverse of `skillActivated`. Same defaults, level rules and `configs` rule. |
+| `readSkillReference(ref, description?, level?, { skill? })` | Agent successfully read a file under the skill folder. `ref` is a string or any-of array, relative to the skill folder (`references/framework-nextjs/index.md`); a folder ref (`references/framework-nextjs/`) matches everything under it. Matched by whole path segments; only paths under `.claude`, `.codex`, `.gemini`, `.github` or `.agents` `/skills/<skill>/` count; reads with a write operator, on the right of `\|\|`, or of a path an earlier event in the trace wrote (`write_file`, redirect, `tee`, `cp`/`mv` target) do not. Throws on an empty ref or array, a non-string, or a ref starting with `skills/` or the skill name. Same `configs` rule as `skillActivated`. |
+| `notReadSkillReference(ref, description?, level?, { skill? })` | Inverse of `readSkillReference`: none of the refs were read. Same argument rules and `configs` rule. |
 
 For MCP-only evals (agent replies with text, no files written): use `source: 'response'` on graders. See `docs/ADDING_EVALS.md` for examples.
 
@@ -157,7 +159,7 @@ Run `npm test` before committing.
 ## Adding an eval — checklist
 
 1. Create `src/evals/<category>/<eval-dir>/PROMPT.md` + `graders.ts`
-2. Add `id` (required) and optionally `name`/`category`/`compile_command` to `PROMPT.md` frontmatter
+2. Add `id` (required) and optionally `name`/`category`/`compile_command`/`configs` to `PROMPT.md` frontmatter
 3. All imports use `.js` extensions; `import type` for type-only
 4. All graders have `GraderLevel`; one final holistic `judge` with no level
 5. `npm run build && npm test` passes

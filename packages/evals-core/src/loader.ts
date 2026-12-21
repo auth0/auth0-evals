@@ -16,7 +16,9 @@ import { logger } from './utils/logger.js';
 import { parseFrontmatter } from './utils/frontmatter.js';
 import { resolveInside } from './workspace/path-utils.js';
 import type { EvalDefinition, GraderDef } from './types/eval.js';
+import { isSkillGrader } from '@a0/evals-graders';
 import type { FixtureDef } from '@a0/evals-graders';
+import { parseConfigs, SKILLS_ONLY_CONFIGS, type RunConfig } from './run-config.js';
 
 export { EvalDefinition, GraderDef } from './types/eval.js';
 
@@ -26,6 +28,8 @@ export interface EvalConfig {
   name: string;
   category: string;
   path: string;
+  /** Run configurations from the `configs` frontmatter field; absent means every configuration. */
+  configs?: RunConfig[];
 }
 
 /** Options for customising how the loader parses PROMPT.md. */
@@ -66,6 +70,8 @@ export async function loadEval(
     const gradersPath = existsSync(distGradersPath) ? distGradersPath : srcGradersPath;
     graders = await loadGraders(gradersPath);
   }
+  const configs = parseConfigs(meta.configs, evalConfig.id, join(evalPath, 'PROMPT.md'));
+  assertSkillGradersGated(evalConfig.id, configs, graders, join(evalPath, 'PROMPT.md'));
   const fixturePath = resolveFixturePath(evalConfig, frameworkRoot);
   const fixture = fixturePath ? await loadFixture(fixturePath) : undefined;
   if (!fixture && needsFixture(graders)) {
@@ -100,6 +106,7 @@ export async function loadEval(
     setupCommand,
     compileCommand,
     provision,
+    ...(configs ? { configs } : {}),
     ...(fixture ? { fixture } : {}),
     skills,
     metadata: {
@@ -157,6 +164,24 @@ async function loadGraders(gradersPath: string): Promise<GraderDef[]> {
 /** True when any grader reads tenant snapshots or secrets, which only exist with a fixture. */
 function needsFixture(graders: GraderDef[]): boolean {
   return graders.some((g) => g.kind === 'tenant_state' || g.kind === 'secret_not_exposed');
+}
+
+/** Throws when a skill primitive appears in an eval whose `configs` is not exactly `[agent+skills]`. */
+export function assertSkillGradersGated(
+  evalId: string,
+  configs: readonly RunConfig[] | undefined,
+  graders: GraderDef[],
+  promptPath: string,
+): void {
+  const skillOnly = configs !== undefined && configs.length === 1 && configs[0] === SKILLS_ONLY_CONFIGS[0];
+  if (skillOnly) return;
+  const bad = graders.find(isSkillGrader);
+  if (bad) {
+    throw new EvalConfigError(
+      `eval '${evalId}': skill grader '${bad.name}' needs 'configs: [agent+skills]' in PROMPT.md`,
+      promptPath,
+    );
+  }
 }
 
 // ── fixture.ts dynamic import ─────────────────────────────────────────────────

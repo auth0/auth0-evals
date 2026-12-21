@@ -56,6 +56,8 @@ export interface GraderResult {
 export interface GraderDef {
   kind: string;
   name: string;
+  /** Set by the skill primitives (`skillActivated`, `skillNotActivated`, `readSkillReference`, `notReadSkillReference`); the loader allows such graders only in evals with `configs: [agent+skills]`. */
+  skillPrimitive?: true;
   needle?: string;
   pattern?: string;
   question?: string;
@@ -217,3 +219,6 @@ export type TraceCommands = 'succeeded' | 'all';
  *   MCP calls, …) in order, as `[tool_name] args`, redacted and capped.
  */
 export type TraceTools = 'shell' | 'all';
+
+/** True for a grader built by one of the skill primitives. */
+export const isSkillGrader = (g: GraderDef): boolean => g.skillPrimitive === true;

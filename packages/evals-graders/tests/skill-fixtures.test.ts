@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { notReadSkillReference, readSkillReference, skillActivated, skillNotActivated } from '../src/index.js';
+import {
+  isSkillGrader,
+  notReadSkillReference,
+  readSkillReference,
+  skillActivated,
+  skillNotActivated,
+} from '../src/index.js';
 import type { EventToolCall, GraderDef } from '../src/types.js';
 import {
   MUTANT_NAMES,
@@ -121,5 +127,18 @@ describe('mutator specifics', () => {
       expect(bad.some((c) => c.name === 'skill')).toBe(false);
       expect(bad.filter((c) => /Skill \*\*auth0\*\* activated/.test(c.result))).toHaveLength(1);
     }
+  });
+});
+
+describe('skill primitive marker', () => {
+  it('marks exactly the four skill primitives', () => {
+    const marked = [
+      skillActivated(),
+      skillNotActivated(),
+      readSkillReference('references/x/index.md'),
+      notReadSkillReference('references/x/index.md'),
+    ].map(isSkillGrader);
+    expect(marked).toEqual([true, true, true, true]);
+    expect(isSkillGrader({ kind: 'contains', name: 'x' })).toBe(false);
   });
 });

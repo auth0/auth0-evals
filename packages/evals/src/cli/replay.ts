@@ -25,6 +25,7 @@ import {
   AGENT_LEVELS,
   VERIFIER_ENV,
   cleanupWorkspace,
+  configSkipReason,
   createManagementClient,
   discoverEvals,
   loadConfig,
@@ -226,6 +227,12 @@ export async function replayScripts(
   credentials: VerifierCredentials,
   scripts: ReplayJob[],
 ): Promise<boolean> {
+  // Replay grades the `agent` configuration (no skills, no MCP): an eval that does not list it is not replayed.
+  const skip = configSkipReason(evalDef.configs, 'agent', []);
+  if (skip !== undefined) {
+    logger.info(`[Replay] ${evalDef.id}: skipped, ${skip}`);
+    return true;
+  }
   // Sequential on purpose: scripts share one tenant, and parallel runs would race on it.
   let allOk = true;
   for (const { label, kind, path } of scripts) {

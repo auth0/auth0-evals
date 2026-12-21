@@ -9,7 +9,13 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { buildJobList, buildSubprocessArgs, dropBaselineFixtureJobs, resolveAgentType } from '../src/cli/run.js';
+import {
+  buildJobList,
+  buildSubprocessArgs,
+  dropBaselineFixtureJobs,
+  dropUnlistedConfigJobs,
+  resolveAgentType,
+} from '../src/cli/run.js';
 import { DEFAULT_AGENT_TYPE } from '../src/cli/constants.js';
 import type { EvalConfig } from '@a0/evals-core';
 import { makeTmpDir } from './tmp.js';
@@ -210,6 +216,45 @@ describe('buildSubprocessArgs', () => {
 
   it('returns input unchanged when no per-job flags are present', () => {
     expect(buildSubprocessArgs(['--workers', '4', '--braintrust'])).toEqual(['--workers', '4', '--braintrust']);
+  });
+});
+
+// ── dropUnlistedConfigJobs ────────────────────────────────────────────────────
+
+describe('dropUnlistedConfigJobs', () => {
+  const skillsOnly = { ...makeEvalCfg('skills_only'), configs: ['agent+skills'] } as EvalConfig;
+  const plain = makeEvalCfg('plain');
+
+  it('keeps an eval without configs in every configuration', () => {
+    const jobs = buildJobList([plain], ['m'], ['baseline', 'agent'], ['mcp'], 'claude-code');
+    const { kept, skipped } = dropUnlistedConfigJobs(jobs);
+    expect(kept).toEqual(jobs);
+    expect(skipped).toEqual([]);
+  });
+
+  it('runs a skills-only eval with --tools skills and skips baseline, agent and agent+mcp', () => {
+    const run = (modes: ('baseline' | 'agent')[], tools: string[]) =>
+      dropUnlistedConfigJobs(buildJobList([skillsOnly], ['m'], modes, tools, 'claude-code'));
+    expect(run(['agent'], ['skills']).kept).toHaveLength(1);
+    for (const [modes, tools] of [
+      [['baseline'], []],
+      [['agent'], []],
+      [['agent'], ['mcp']],
+    ] as const) {
+      const { kept, skipped } = run([...modes], [...tools]);
+      expect(kept).toEqual([]);
+      expect(skipped).toHaveLength(1);
+      expect(skipped[0]!.evalId).toBe('skills_only');
+      expect(skipped[0]!.reason).toContain('agent+skills');
+    }
+  });
+
+  it('matches exactly: agent+mcp+skills is skipped for configs [agent+skills]', () => {
+    const { kept, skipped } = dropUnlistedConfigJobs(
+      buildJobList([skillsOnly], ['m'], ['agent'], ['mcp', 'skills'], 'claude-code'),
+    );
+    expect(kept).toEqual([]);
+    expect(skipped[0]!.reason).toContain('agent+mcp+skills');
   });
 });
 

@@ -8,6 +8,7 @@ import { basename, join, relative } from 'node:path';
 import { EvalConfigError } from './errors.js';
 import { logger } from './utils/logger.js';
 import { parseFrontmatter } from './utils/frontmatter.js';
+import { parseConfigs } from './run-config.js';
 import type { EvalConfig } from './loader.js';
 
 /** Options for {@link discoverEvals}. */
@@ -128,6 +129,7 @@ function buildEvalConfig(promptPath: string, evalDir: string, frameworkRoot: str
     throw new EvalConfigError(`Invalid eval id '${meta.id}': must match ${SAFE_ID_RE}`, join(evalDir, 'PROMPT.md'));
   }
 
+  const configs = parseConfigs(meta.configs, meta.id, join(evalDir, 'PROMPT.md'));
   const parentDir = basename(join(evalDir, '..'));
   const category = meta.category || parentDir;
   const name = meta.name || meta.id;
@@ -137,5 +139,6 @@ function buildEvalConfig(promptPath: string, evalDir: string, frameworkRoot: str
     name,
     category,
     path: relPath,
+    ...(configs ? { configs } : {}),
   };
 }
