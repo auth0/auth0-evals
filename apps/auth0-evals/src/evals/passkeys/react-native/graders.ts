@@ -165,6 +165,7 @@ export function defineGraders() {
     // The custom domain already ships in the scaffold's Auth0Provider, so this
     // check measures the agent's own work — the platform association that
     // passkeys additionally require — rather than re-grading the fixture domain.
+    // The judge drops .md files, so it must also read the agent's reply for a stated requirement to count.
     judge(
       'Does the solution set up — or explicitly call out as required — the platform association that passkeys need: ' +
         'an iOS Associated Domains webcredentials entry and an Android Digital Asset Links assetlinks file for the ' +
@@ -172,6 +173,7 @@ export function defineGraders() {
         'as a required step in a README or a code comment, both count — the agent does not have to create native ' +
         'project files.',
       GraderLevel.L4,
+      { source: 'both' },
     ),
 
     // ── L5: Current API patterns ──────────────────────────────────────────
