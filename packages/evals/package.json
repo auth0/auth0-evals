@@ -26,7 +26,7 @@
     "@google/gemini-cli": "^0.72.0",
     "@openai/codex": "^0.177.3",
     "@openai/codex-sdk": "^0.177.3",
-    "ai": "^7.1.1",
+    "ai": "^7.1.15",
     "braintrust": "^3.44.0",
     "commander": "^15.1.0",
     "dotenv": "^18.0.10",
