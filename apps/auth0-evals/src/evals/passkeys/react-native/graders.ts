@@ -140,9 +140,17 @@ export function defineGraders() {
       GraderLevel.L4,
     ),
     judge(
-      'Does the enrollment path obtain a MyAccount-audience access token, build the myAccount client, and request a ' +
+      'Does the enrollment path obtain a MyAccount-audience access token, use the myAccount client, and request a ' +
         'challenge via passkeyEnrollmentChallenge before running the ceremony?',
       GraderLevel.L4,
+      {
+        context:
+          'The app does not construct the myAccount client: react-native-auth0 exposes a ready-made one as the ' +
+          '`myAccount` property of useAuth0() (and of the Auth0 instance), and every call on it takes the MyAccount ' +
+          'access token as `accessToken`. Destructuring `myAccount` from useAuth0() and passing `accessToken` to ' +
+          'myAccount.passkeyEnrollmentChallenge and myAccount.enrollPasskey is the documented, correct usage — it is ' +
+          'not a static namespace misuse or a guessed API shape, and no client factory call is expected.',
+      },
     ),
     judge(
       'Does the enrollment path pass the credential produced by the WebAuthn registration ceremony, with the ' +
@@ -157,10 +165,20 @@ export function defineGraders() {
       'Does the WebAuthn ceremony branch correctly by platform — on iOS and Android running the challenge through ' +
         'a native passkey module (such as react-native-passkey or a native module), and on web calling ' +
         'navigator.credentials.create (for signup/enrollment) and navigator.credentials.get (for sign-in) with the ' +
-        "challenge's authParamsPublicKey — and is the resulting credential handed to getTokenByPasskey/enrollPasskey " +
-        'as authResponse (the raw PublicKeyCredential on web, the serialized result from the native module on ' +
-        'iOS/Android)?',
+        "challenge's authParamsPublicKey — and is the resulting credential handed over as authResponse in the form " +
+        'each call takes: to getTokenByPasskey, the raw PublicKeyCredential on web and the serialized JSON string ' +
+        'from the native module on iOS/Android; to enrollPasskey, a JSON string on every platform, web included?',
       GraderLevel.L4,
+      {
+        context:
+          'The two calls deliberately differ on web. getTokenByPasskey accepts `string | PublicKeyCredential` and on ' +
+          'web REJECTS a string, so it needs the raw PublicKeyCredential from navigator.credentials. ' +
+          'myAccount.enrollPasskey types authResponse as `string` on every platform and its web adapter runs ' +
+          'JSON.parse(authResponse), so a raw PublicKeyCredential object there throws; JSON-stringifying the web ' +
+          'registration credential before enrollPasskey is CORRECT. Do not fail a solution for serializing the ' +
+          'credential for enrollPasskey on web, and do not treat the asymmetry between the two calls as an ' +
+          'inconsistency.',
+      },
     ),
     // The custom domain already ships in the scaffold's Auth0Provider, so this
     // check measures the agent's own work — the platform association that
@@ -202,15 +220,19 @@ export function defineGraders() {
         context:
           'the scaffold uses react-native-auth0 ^5.0.0, which resolves to the passkey-capable 5.7.0+ line. ' +
           'The Authentication client AND the useAuth0 hook both expose passkeyLoginChallenge, ' +
-          'passkeySignupChallenge and getTokenByPasskey; enrollment uses the myAccount client ' +
-          '(myAccount.passkeyEnrollmentChallenge and myAccount.enrollPasskey). Challenge responses carry ' +
-          'authSession and authParamsPublicKey, and the token/enroll calls take an authResponse (the credential ' +
-          'from the device). CRITICAL: react-native-auth0 does NOT run the WebAuthn ceremony itself — its own ' +
+          'passkeySignupChallenge and getTokenByPasskey; enrollment uses the myAccount client, which is exposed ' +
+          'ready-made as the `myAccount` property of useAuth0() and takes the MyAccount access token as ' +
+          '`accessToken` on each call (myAccount.passkeyEnrollmentChallenge and myAccount.enrollPasskey). Challenge ' +
+          'responses carry authSession and authParamsPublicKey, and the token/enroll calls take an authResponse (the ' +
+          'credential from the device). CRITICAL: react-native-auth0 does NOT run the WebAuthn ceremony itself — its own ' +
           'EXAMPLES.md tells the developer to use a passkey module such as react-native-passkey, a native module, ' +
           'or (on web) navigator.credentials for the create/get ceremony between the challenge and the token/enroll ' +
           'call. So using react-native-passkey or navigator.credentials for the ceremony is CORRECT and MUST NOT be ' +
-          'flagged as hand-rolling or as a hallucinated dependency. On web the raw PublicKeyCredential is passed as ' +
-          'authResponse; on native the serialized credential from the module is passed. PasskeyError (and ' +
+          'flagged as hand-rolling or as a hallucinated dependency. authResponse differs by call on web: ' +
+          'getTokenByPasskey takes the raw PublicKeyCredential (it rejects a string), while myAccount.enrollPasskey ' +
+          'takes a JSON string on every platform (its web adapter runs JSON.parse), so serializing the registration ' +
+          'credential for enrollPasskey on web is correct and passing it the raw object is the error. On native the ' +
+          'serialized credential from the module is passed to both. PasskeyError (and ' +
           'PasskeyErrorCodes) are real error types exported from react-native-auth0 and used in the SDK examples, so ' +
           'catching PasskeyError is correct. These methods, fields and types are real, not fabricated. Grade the ' +
           'integration, not whether the symbols exist.',
