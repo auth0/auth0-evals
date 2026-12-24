@@ -154,9 +154,16 @@ export function defineGraders() {
     ),
     judge(
       'Does the enrollment path pass the credential produced by the WebAuthn registration ceremony, with the ' +
-        'challenge authSession (and authenticationMethodId), to enrollPasskey so the passkey is ADDED to the current ' +
-        'account rather than creating a new one via getTokenByPasskey?',
+        'challenge authSession, authenticationMethodId and authParamsPublicKey, to enrollPasskey so the passkey is ' +
+        'ADDED to the current account rather than creating a new one via getTokenByPasskey?',
       GraderLevel.L4,
+      {
+        context:
+          'myAccount.enrollPasskey takes { accessToken, authenticationMethodId, authSession, authResponse, ' +
+          'authParamsPublicKey }. authenticationMethodId, authSession and authParamsPublicKey all come from the ' +
+          'passkeyEnrollmentChallenge response, and authParamsPublicKey is passed back unchanged. It is a required ' +
+          'field of the SDK type, and the iOS and Android bridges parse it, rejecting the call when it is invalid.',
+      },
     ),
     // The SDK methods are identical across platforms; only the ceremony between
     // the challenge and the token/enroll call differs. A solution that targets
@@ -167,17 +174,23 @@ export function defineGraders() {
         'navigator.credentials.create (for signup/enrollment) and navigator.credentials.get (for sign-in) with the ' +
         "challenge's authParamsPublicKey — and is the resulting credential handed over as authResponse in the form " +
         'each call takes: to getTokenByPasskey, the raw PublicKeyCredential on web and the serialized JSON string ' +
-        'from the native module on iOS/Android; to enrollPasskey, a JSON string on every platform, web included?',
+        'from the native module on iOS/Android; to enrollPasskey, a JSON string in the base64url form the API ' +
+        'expects on every platform, web included?',
       GraderLevel.L4,
       {
         context:
           'The two calls deliberately differ on web. getTokenByPasskey accepts `string | PublicKeyCredential` and on ' +
           'web REJECTS a string, so it needs the raw PublicKeyCredential from navigator.credentials. ' +
           'myAccount.enrollPasskey types authResponse as `string` on every platform and its web adapter runs ' +
-          'JSON.parse(authResponse), so a raw PublicKeyCredential object there throws; JSON-stringifying the web ' +
-          'registration credential before enrollPasskey is CORRECT. Do not fail a solution for serializing the ' +
-          'credential for enrollPasskey on web, and do not treat the asymmetry between the two calls as an ' +
-          'inconsistency.',
+          'JSON.parse(authResponse) and sends the result to the My Account API as the registration response, so a ' +
+          'raw PublicKeyCredential object there throws, and the string must carry the credential in base64url JSON ' +
+          'form: id, rawId, type, and response.clientDataJSON and response.attestationObject as base64url strings. ' +
+          'That form comes from credential.toJSON() (which JSON.stringify(credential) calls in browsers that ' +
+          'implement it) or from converting rawId, clientDataJSON and attestationObject to base64url by hand, as ' +
+          "the SDK's own web example does. Do not fail a solution for serializing the credential this way, and do " +
+          'not treat the asymmetry between the two calls as an inconsistency. DO fail one that stringifies a value ' +
+          'whose binary fields are still ArrayBuffers or typed arrays: they serialize to {} or to an index map, ' +
+          'not to base64url.',
       },
     ),
     // The custom domain already ships in the scaffold's Auth0Provider, so this
@@ -218,7 +231,8 @@ export function defineGraders() {
       undefined,
       {
         context:
-          'the scaffold uses react-native-auth0 ^5.0.0, which resolves to the passkey-capable 5.7.0+ line. ' +
+          'the scaffold uses react-native-auth0 ^5.11.0, which has passkeys on iOS, Android and web (web passkeys ' +
+          'and the web myAccount client need 5.11.0 or later). ' +
           'The Authentication client AND the useAuth0 hook both expose passkeyLoginChallenge, ' +
           'passkeySignupChallenge and getTokenByPasskey; enrollment uses the myAccount client, which is exposed ' +
           'ready-made as the `myAccount` property of useAuth0() and takes the MyAccount access token as ' +
@@ -230,9 +244,13 @@ export function defineGraders() {
           'call. So using react-native-passkey or navigator.credentials for the ceremony is CORRECT and MUST NOT be ' +
           'flagged as hand-rolling or as a hallucinated dependency. authResponse differs by call on web: ' +
           'getTokenByPasskey takes the raw PublicKeyCredential (it rejects a string), while myAccount.enrollPasskey ' +
-          'takes a JSON string on every platform (its web adapter runs JSON.parse), so serializing the registration ' +
-          'credential for enrollPasskey on web is correct and passing it the raw object is the error. On native the ' +
-          'serialized credential from the module is passed to both. PasskeyError (and ' +
+          'takes a JSON string on every platform (its web adapter runs JSON.parse and forwards the result to the ' +
+          'API), which must be the credential in base64url JSON form (from credential.toJSON(), or by converting ' +
+          'rawId, clientDataJSON and attestationObject to base64url). So serializing the registration credential ' +
+          'that way for enrollPasskey on web is correct, while passing it the raw object, or stringifying a value ' +
+          'that still holds raw buffers, is the error. enrollPasskey also takes authenticationMethodId, authSession ' +
+          'and authParamsPublicKey from the enrollment challenge. On native the serialized credential from the ' +
+          'module is passed to both. PasskeyError (and ' +
           'PasskeyErrorCodes) are real error types exported from react-native-auth0 and used in the SDK examples, so ' +
           'catching PasskeyError is correct. These methods, fields and types are real, not fabricated. Grade the ' +
           'integration, not whether the symbols exist.',
