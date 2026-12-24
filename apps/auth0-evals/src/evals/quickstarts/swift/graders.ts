@@ -5,8 +5,14 @@ export function defineGraders() {
     // ── L1: Positive presence (correct SDK and patterns) ──────────────────────
     contains('Auth0', 'Uses Auth0 SDK', GraderLevel.L1),
     contains('import Auth0', 'Imports Auth0 module', GraderLevel.L1),
-    matches(String.raw`\bAuth0\s*\.\s*webAuth\s*\(\s*\)`, 'Uses webAuth() for login', GraderLevel.L1),
-    contains('clearSession', 'Uses clearSession for logout', GraderLevel.L1),
+    // Accept every public factory: webAuth(), webAuth(bundle:) and webAuth(clientId:domain:).
+    matches(String.raw`\bAuth0\s*\.\s*webAuth\s*\(`, 'Uses webAuth() for login', GraderLevel.L1),
+    // `clearSession` was renamed to `logout` in Auth0.swift v3; accept both.
+    matches(
+      String.raw`\.\s*(?:logout|clearSession)\s*\(`,
+      'Uses logout() (clearSession in v2) for logout',
+      GraderLevel.L1,
+    ),
 
     // ── L2: Negative / anti-pattern detection ─────────────────────────────────
     notContains('Auth0SDK', 'No hallucinated Auth0SDK package name (correct package is Auth0)', GraderLevel.L2),
@@ -31,7 +37,10 @@ export function defineGraders() {
     contains('credentialsManager', 'Uses CredentialsManager for token storage', GraderLevel.L4),
     judge(
       'Does the code properly handle login and logout flows with appropriate error handling? ' +
-        'Does it update the UI state after successful authentication?',
+        'Does it update the UI state after successful authentication? ' +
+        'IMPORTANT: on Auth0.swift v3, WebAuth.logout() (named clearSession() in v2), ' +
+        'WebAuth.useCredentialsManager(_:), CredentialsManager.userProfile() and the UserProfile type ' +
+        '(named UserInfo in v2) are valid public API; do not mark them wrong.',
       GraderLevel.L4,
     ),
 
@@ -50,14 +59,20 @@ export function defineGraders() {
     judge(
       'Does the code use modern Swift async/await patterns with the Auth0.swift SDK? ' +
         'Specifically: does it use try await webAuth().start() and CredentialsManager, ' +
-        'and configure via Auth0.plist rather than hardcoded strings?',
+        'and configure via Auth0.plist rather than hardcoded strings? ' +
+        'IMPORTANT: on Auth0.swift v3, WebAuth.logout() (named clearSession() in v2), ' +
+        'WebAuth.useCredentialsManager(_:), CredentialsManager.userProfile() and the UserProfile type ' +
+        '(named UserInfo in v2) are valid public API; do not mark them wrong.',
       GraderLevel.L5,
     ),
 
     // ── Holistic judge ───────────────────────────────────────────────────────
     judge(
       'Does the solution correctly integrate Auth0 into a Swift iOS app with ' +
-        'webAuth() login/logout, credential management, and proper SwiftUI state handling?',
+        'webAuth() login/logout, credential management, and proper SwiftUI state handling? ' +
+        'IMPORTANT: on Auth0.swift v3, WebAuth.logout() (named clearSession() in v2), ' +
+        'WebAuth.useCredentialsManager(_:), CredentialsManager.userProfile() and the UserProfile type ' +
+        '(named UserInfo in v2) are valid public API; do not mark them wrong.',
     ),
   ];
 }

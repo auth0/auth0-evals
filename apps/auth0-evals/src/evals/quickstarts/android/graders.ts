@@ -49,14 +49,17 @@ export function defineGraders() {
     ),
 
     // ── L5: Version-specific API correctness ──────────────────────────────────
+    // The context-taking overloads are the non-deprecated ones: getInstance(context) and
+    // getInstance(context, clientId, domain). The (clientId, domain) overload is deprecated.
     matches(
-      String.raw`Auth0\s*(\.\s*getInstance\s*)?\(\s*(?:this(?:@[A-Za-z_][A-Za-z0-9_]*)?|context|applicationContext|requireContext\(\))\s*\)`,
-      'Uses Auth0(context) or Auth0.getInstance(context) for auto-configuration from string resources',
+      String.raw`Auth0\s*(\.\s*getInstance\s*)?\(\s*(?:this(?:@[A-Za-z_][A-Za-z0-9_]*)?|context|applicationContext|requireContext\(\))\s*[,)]`,
+      'Uses Auth0(context) or Auth0.getInstance(context[, clientId, domain]) with a Context',
       GraderLevel.L5,
     ),
     judge(
       'Does the code use current Auth0 Android SDK v2+ patterns? ' +
-        'Specifically: Auth0(context) for auto-configuration from strings.xml, ' +
+        'Specifically: Auth0.getInstance(context) for auto-configuration from strings.xml, or ' +
+        'Auth0.getInstance(context, clientId, domain) with values read from string resources, ' +
         'WebAuthProvider for browser-based login/logout, and CredentialsManager for ' +
         'secure credential storage rather than persisting tokens manually in SharedPreferences?',
       GraderLevel.L5,
@@ -68,7 +71,7 @@ export function defineGraders() {
         'WebAuthProvider login and logout, CredentialsManager for secure token storage, ' +
         'Auth0 credentials configured via string resources, and manifestPlaceholders for callback URL handling? ' +
         'IMPORTANT correct patterns to accept: (1) manifestPlaceholders using @string/ resource references is correct and recommended; ' +
-        '(2) Auth0(context) or Auth0.getInstance(context) auto-reads from strings.xml — no explicit client ID/domain constructor args needed; ' +
+        '(2) Auth0.getInstance(context) auto-reads from strings.xml, and Auth0.getInstance(context, clientId, domain) with values from string resources is also valid; ' +
         '(3) SDK v2+ does NOT require a manual redirect activity in AndroidManifest.xml.',
     ),
   ];

@@ -61,7 +61,8 @@ export function defineGraders() {
       'Does the app correctly register the @auth0/auth0-fastify-api plugin, protect /api/messages with the read:messages scope, ' +
         'and protect /api/private requiring any valid access token? ' +
         'Note: @auth0/auth0-fastify-api exposes the verified token claims on request.user ' +
-        '(e.g. request.user.sub) — this is the correct API for this plugin, not request.auth.',
+        '(e.g. request.user.sub) — this is the correct API for this plugin, not request.auth. ' +
+        'Package versions come from the registry; do not fail a dependency only because you do not recognise its version.',
       GraderLevel.L4,
     ),
 
@@ -71,7 +72,8 @@ export function defineGraders() {
         'Specifically: does it register the plugin via fastify.register(), ' +
         'use preHandler: fastify.requireAuth() for route protection (not a decorator), ' +
         'access token claims via request.user, ' +
-        'and read credentials from environment variables (not hardcoded)?',
+        'and read credentials from environment variables (not hardcoded)? ' +
+        'Package versions come from the registry; do not fail a dependency only because you do not recognise its version.',
       GraderLevel.L5,
     ),
 
@@ -80,7 +82,8 @@ export function defineGraders() {
       'Does the solution correctly integrate Auth0 into a Fastify API using @auth0/auth0-fastify-api? ' +
         'It should register the plugin with domain and audience from environment variables, ' +
         'protect the /api/messages route using fastify.requireAuth() with read:messages scope (as string or array) check using preHandler, ' +
-        'and protect the /api/private route using fastify.requireAuth() requiring any valid access token.',
+        'and protect the /api/private route using fastify.requireAuth() requiring any valid access token. ' +
+        'Package versions come from the registry; do not fail a dependency only because you do not recognise its version.',
     ),
   ];
 }
