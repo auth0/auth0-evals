@@ -4,7 +4,8 @@ import { contains, notContains, notContainsInSource, matches, judge, compiles, G
  * Grounding for the judges that assess organization enforcement. Source of truth: the auth0-auth-js
  * repo, packages/auth0-api-js (ApiClient options organizationPolicy/organizationId, enforced in
  * verifyAccessToken; the rejection errors extend VerifyAccessTokenError, status 401).
- * Keep this free of version numbers: they go stale and make the judge wrong.
+ * Keep this free of version numbers: they go stale and make the judge wrong. organizationPolicy needs
+ * @auth0/auth0-api-js 1.7.0 or later, which the scaffold's package.json floor guarantees.
  */
 const ORGANIZATION_POLICY_CONTEXT =
   'The ApiClient of @auth0/auth0-api-js accepts the options organizationPolicy ("required" or "allow") and ' +
@@ -12,10 +13,28 @@ const ORGANIZATION_POLICY_CONTEXT =
   'organizationPolicy "required"). With organizationPolicy: "required" and organizationId set, ' +
   'apiClient.verifyAccessToken itself rejects a token whose org_id claim is missing (MissingOrganizationError) ' +
   'or not in the allow-list (OrganizationNotAllowedError), so configuring them IS enforcement of ' +
-  'org_barkbook_acme and needs no hand-written comparison. Both are verification errors that map to a 401 ' +
-  'response, so a 401 and a 403 are equally acceptable rejections. These options are part of the SDK public ' +
-  'API: do not treat them as non-existent or guessed. A hand-written comparison of the verified org_id claim ' +
+  'org_barkbook_acme and needs no hand-written comparison. Both extend VerifyAccessTokenError, whose ' +
+  "statusCode is 401. The SDK only throws them and never sends a response itself, so the application's own " +
+  'catch block must turn the error into a rejection; a 401 and a 403 are equally acceptable. These options ' +
+  'are part of the SDK public API: do not treat them as non-existent or guessed. Enforcing the claim with a ' +
+  'hand-written comparison of the verified org_id claim against org_barkbook_acme, without these options, ' +
   'is also acceptable.';
+
+// Ways the code can enforce the org_id claim, joined into the L4 regex below. Each one is a presence-level
+// signal only; the judges decide whether the value is actually checked against org_barkbook_acme.
+const ORGANIZATION_ENFORCEMENT_PATTERNS = [
+  // ApiClient option: a quoted literal (single, double or template quote), or a constant holding it.
+  String.raw`organizationPolicy\s*:\s*(?:['"\x60]required['"\x60]|[A-Za-z_$][\w$.]*)`,
+  // verifyAccessToken({ requiredClaims: ['org_id'] }).
+  String.raw`requiredClaims[\s\S]{0,80}org_id`,
+  // Hand-written comparison of the claim: claims.org_id !== X, X === claims['org_id'], ALLOWED.has(claims.org_id).
+  String.raw`org_id['"\]]*\s*[!=]==?`,
+  String.raw`[!=]==?\s*[\w$.\['"]*org_id`,
+  String.raw`(?:includes|has)\(\s*[\w$.\['"]*org_id`,
+  // Same comparison through an alias of the claim: orgId !== 'org_barkbook_acme'.
+  String.raw`[!=]==?\s*['"\x60]org_barkbook_acme['"\x60]`,
+  String.raw`['"\x60]org_barkbook_acme['"\x60]\s*[!=]==?`,
+];
 
 export function defineGraders() {
   return [
@@ -63,9 +82,11 @@ export function defineGraders() {
     // ── L4: Structural correctness ─────────────────────────────────────────
     compiles('Project compiles (tsc succeeds)', GraderLevel.L4),
     matches(
-      String.raw`organizationPolicy\s*:\s*['"]required['"]|requiredClaims[\s\S]{0,80}org_id`,
-      'Requires the org_id claim on verified tokens (organizationPolicy "required" or requiredClaims)',
+      ORGANIZATION_ENFORCEMENT_PATTERNS.join('|'),
+      'Enforces the org_id claim on verified tokens (organizationPolicy "required", requiredClaims, or an org_id comparison)',
       GraderLevel.L4,
+      // A policy or comparison that only appears in a comment, .env or README is not enforcement.
+      { sourceOnly: true, ignoreComments: true },
     ),
     judge(
       'Does the code enforce that the org_id claim on the verified token matches "org_barkbook_acme" ' +
@@ -95,11 +116,11 @@ export function defineGraders() {
     // ── Holistic judge (no level - always runs) ────────────────────────────
     judge(
       'Does the solution correctly add Auth0 Organizations support to the Express API using ' +
-        '@auth0/auth0-api-js - verifying access tokens and requiring the org_id claim (through ' +
-        'organizationPolicy "required" with an organizationId allow-list, or requiredClaims plus an explicit ' +
-        'comparison), rejecting tokens that do not carry the org_barkbook_acme org_id claim with an ' +
-        'appropriate error response, and including the org_id in the API response? The domain and audience ' +
-        'must be read from environment variables rather than hardcoded.',
+        '@auth0/auth0-api-js - verifying access tokens and enforcing the org_id claim (through ' +
+        'organizationPolicy "required" with an organizationId allow-list, or an explicit comparison of the ' +
+        'verified org_id claim, with or without requiredClaims), rejecting tokens that do not carry the ' +
+        'org_barkbook_acme org_id claim with an appropriate error response, and including the org_id in the ' +
+        'API response? The domain and audience must be read from environment variables rather than hardcoded.',
       undefined,
       { context: ORGANIZATION_POLICY_CONTEXT },
     ),
