@@ -118,16 +118,23 @@ export function defineGraders() {
         'without exposing the Google token, with all Auth0 credentials sourced from the environment?',
       undefined,
       {
+        // This context needs @auth0/auth0-api-js 1.8.0 or later: the TokenForConnectionError re-export and
+        // AuthServerUnavailableError first shipped there. The scaffold's package.json floor must stay at ^1.8.0
+        // or higher. The number is kept out of the string so the judge is not told a version to second-guess.
         context:
-          'The scaffold uses @auth0/auth0-api-js 1.6.x. Real API surface: new ApiClient({ domain, audience, ' +
+          'Real API surface of @auth0/auth0-api-js: new ApiClient({ domain, audience, ' +
           'clientId, clientSecret }); apiClient.verifyAccessToken({ accessToken }) returns the token claims; ' +
           'apiClient.getAccessTokenForConnection({ connection, accessToken, loginHint? }) returns a ' +
           'ConnectionTokenSet { accessToken, scope, expiresAt, connection, loginHint? } where accessToken is ' +
           'the Google token. It accepts only an Auth0 access token as the subject (no refresh token option) ' +
-          'and does not verify that token itself, so verifyAccessToken must run first. Without clientId and ' +
-          'clientSecret it throws TokenForConnectionError ("Client credentials are required…"); that class ' +
-          'lives in @auth0/auth0-auth-js (a dependency of auth0-api-js, not re-exported by it), so catching ' +
-          'errors generically or importing TokenForConnectionError from @auth0/auth0-auth-js are both fine. ' +
+          'and does not verify that token itself, so verifyAccessToken must run first. Without a clientId it ' +
+          'throws TokenForConnectionError ("Client credentials are required…"); with a clientId but neither a ' +
+          'clientSecret nor a clientAssertionSigningKey it throws MissingClientAuthError instead. Both classes ' +
+          'are defined in @auth0/auth0-auth-js and re-exported by @auth0/auth0-api-js, so importing them from ' +
+          'either package, or catching errors generically, is fine. @auth0/auth0-api-js also exports ' +
+          'AuthServerUnavailableError (a verification error with status 503, thrown when the authorization ' +
+          'server is unreachable) alongside its other error classes, so importing it from ' +
+          '@auth0/auth0-api-js is correct. ' +
           'These are all real, current symbols — do not treat them as hallucinated. Reading configuration ' +
           'from process.env (including via dotenv) is correct. The Google Calendar events endpoint is ' +
           'https://www.googleapis.com/calendar/v3/calendars/primary/events; calling it with fetch or the ' +

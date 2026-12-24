@@ -1,4 +1,12 @@
-import { contains, notContains, notContainsInSource, judge, compiles, GraderLevel } from '@a0/evals-graders';
+import {
+  contains,
+  notContains,
+  notContainsInSource,
+  notMatches,
+  judge,
+  compiles,
+  GraderLevel,
+} from '@a0/evals-graders';
 
 export function defineGraders() {
   return [
@@ -16,8 +24,12 @@ export function defineGraders() {
 
     // ── L2: Hallucination / wrong approach ─────────────────────────────────
     notContains('@auth0/organizations', 'No hallucinated @auth0/organizations package', GraderLevel.L2),
-    // AUTH0_ORGANIZATION does not exist in this SDK at any version.
-    notContains('AUTH0_ORGANIZATION', 'No non-existent AUTH0_ORGANIZATION env var', GraderLevel.L2),
+    // AUTH0_ORGANIZATION does not exist in this SDK at any version. Matched on a word boundary so the
+    // app's own AUTH0_ORGANIZATION_ID (an env var the code defines itself) is not mistaken for it, and
+    // case-sensitively (notMatches is case-insensitive by default) so a local like auth0_organization is not flagged.
+    notMatches(String.raw`\bAUTH0_ORGANIZATION\b`, 'No non-existent AUTH0_ORGANIZATION env var', GraderLevel.L2, {
+      caseSensitive: true,
+    }),
     notContains('useOrganization(', 'No non-existent useOrganization hook (not a Next.js server API)', GraderLevel.L2),
     notContains(
       'loginWithRedirect',
