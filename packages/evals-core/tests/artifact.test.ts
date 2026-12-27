@@ -124,6 +124,16 @@ describe('run artefact', () => {
     expect(readFileSync(join(dir, 'run.json'), 'utf-8')).toContain('sk-live-unredacted-secret');
   });
 
+  it('stores skillsCommit in the manifest only when given', () => {
+    const sha = 'c338c2a7c814f4cb500431ff2516179f7e00359f';
+    const dirA = join(tmp(), 'sha');
+    writeRunArtifact(dirA, { ...BASE, kind: 'error', mode: 'agent', error: 'x', skillsCommit: sha });
+    expect(readRunArtifact(dirA).manifest.skillsCommit).toBe(sha);
+    const dirB = join(tmp(), 'nosha');
+    writeRunArtifact(dirB, { ...BASE, kind: 'error', mode: 'agent', error: 'x' });
+    expect(readRunArtifact(dirB).manifest).not.toHaveProperty('skillsCommit');
+  });
+
   it('round-trips baseline and error artefacts', () => {
     const base = join(tmp(), 'b');
     const result = {

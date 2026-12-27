@@ -677,6 +677,14 @@ describe('serialiseAgent — recommendations', () => {
     expect(result.recommendations).toBeUndefined();
     expect(JSON.parse(JSON.stringify(result))).not.toHaveProperty('recommendations');
   });
+
+  it('records skills_commit when given and omits it otherwise', () => {
+    const sha = 'c338c2a7c814f4cb500431ff2516179f7e00359f';
+    const withSha = serialiseAgent(stubEvalDef, record, scored, [], 'gpt-4o', 'agent', ['skills'], null, sha);
+    expect(withSha.skills_commit).toBe(sha);
+    const without = serialiseAgent(stubEvalDef, record, scored, [], 'gpt-4o', 'agent', []);
+    expect(JSON.parse(JSON.stringify(without))).not.toHaveProperty('skills_commit');
+  });
 });
 
 // ── Redaction at each publish boundary ──────────────────────────────────────

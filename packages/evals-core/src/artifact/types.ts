@@ -41,6 +41,8 @@ export interface ArtifactManifest {
   mode: 'baseline' | 'agent';
   tools: string[];
   agentType?: AgentType;
+  /** Commit the skills came from (first remote repo checkout, else first local skills dir if a git checkout); absent otherwise. */
+  skillsCommit?: string;
   /** ISO-8601 creation time. */
   createdAt: string;
   /** Agent kind only: workspace files snapshotted under `workspace/`, as returned by `listGradingFiles`. */
@@ -84,6 +86,8 @@ interface WriteBase {
   model: string;
   tools: string[];
   agentType?: AgentType;
+  /** Commit the skills came from. */
+  skillsCommit?: string;
   /** Override for the manifest timestamp (defaults to now). */
   createdAt?: Date;
 }

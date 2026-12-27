@@ -695,3 +695,82 @@ describe('CopySkillsStrategy', () => {
     );
   });
 });
+
+// ── UNIT-59: skills commit ────────────────────────────────────────────────────
+
+describe('UNIT-59 skills commit', () => {
+  const SHA = 'c338c2a7c814f4cb500431ff2516179f7e00359f';
+  const URL = 'https://example.com/repo.git';
+
+  async function exec() {
+    const cp = vi.mocked(await import('node:child_process'));
+    return vi.mocked(cp.execFileSync as (...args: unknown[]) => unknown);
+  }
+
+  it('reads HEAD from the first remote repo checkout', async () => {
+    const run = await exec();
+    const fs = vi.mocked(await import('node:fs'));
+    fs.existsSync.mockImplementation((p: unknown) => typeof p === 'string' && p.endsWith('.git'));
+    run.mockReturnValue(Buffer.from(`${SHA}\n`));
+    const { SkillsManager } = await importConfig();
+    const manager = new SkillsManager({ localDirs: ['skills'], remoteRepos: [{ url: URL, localPath: 'remote' }] });
+
+    expect(manager.getSkillsCommit()).toBe(SHA);
+    const [, args, opts] = run.mock.calls.at(-1) as [string, string[], { cwd: string }];
+    expect(args).toEqual(['rev-parse', 'HEAD']);
+    expect(opts.cwd).toBe(manager.getRepoCloneDir(manager.remoteRepos[0]!));
+  });
+
+  it('is undefined for a remote clone dir that is not a git checkout, without calling git', async () => {
+    const run = await exec();
+    run.mockClear();
+    const fs = vi.mocked(await import('node:fs'));
+    fs.existsSync.mockReturnValue(false);
+    const { SkillsManager } = await importConfig();
+    const manager = new SkillsManager({ remoteRepos: [{ url: URL, localPath: 'remote' }] });
+
+    expect(manager.getSkillsCommit()).toBeUndefined();
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('reads HEAD from the first local dir when it is a git checkout and no remote is set', async () => {
+    const run = await exec();
+    const fs = vi.mocked(await import('node:fs'));
+    fs.existsSync.mockImplementation((p: unknown) => typeof p === 'string' && p.endsWith('.git'));
+    run.mockReturnValue(Buffer.from(`${SHA}\n`));
+    const { SkillsManager } = await importConfig();
+    const manager = new SkillsManager({ localDirs: ['/tmp/skills-checkout'], remoteRepos: [] });
+
+    expect(manager.getSkillsCommit()).toBe(SHA);
+    const [, , opts] = run.mock.calls.at(-1) as [string, string[], { cwd: string }];
+    expect(opts.cwd).toBe(manager.localDirs[0]);
+  });
+
+  it('is undefined for a local dir that is not a git checkout, without calling git', async () => {
+    const run = await exec();
+    run.mockClear();
+    const fs = vi.mocked(await import('node:fs'));
+    fs.existsSync.mockReturnValue(false);
+    const { SkillsManager } = await importConfig();
+
+    expect(new SkillsManager({ localDirs: ['/tmp/plain'] }).getSkillsCommit()).toBeUndefined();
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('is undefined with no skills configured, when git fails, or when it prints junk', async () => {
+    const run = await exec();
+    const { SkillsManager } = await importConfig();
+    expect(new SkillsManager({}).getSkillsCommit()).toBeUndefined();
+
+    const fs = vi.mocked(await import('node:fs'));
+    fs.existsSync.mockReturnValue(true);
+    const manager = new SkillsManager({ remoteRepos: [{ url: URL, localPath: 'remote' }] });
+    run.mockImplementation(() => {
+      throw new Error('not a repo');
+    });
+    expect(manager.getSkillsCommit()).toBeUndefined();
+    run.mockReset();
+    run.mockReturnValue('garbage');
+    expect(manager.getSkillsCommit()).toBeUndefined();
+  });
+});

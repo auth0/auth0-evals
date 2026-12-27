@@ -194,6 +194,7 @@ export function serialiseAgent(
   mode: 'agent',
   tools: string[],
   recommendations?: Recommendations | null,
+  skillsCommit?: string,
 ): AgentJobResult {
   const judgeCost = computeJudgeCost(graderResults);
   return {
@@ -229,6 +230,7 @@ export function serialiseAgent(
     session_trace: serialiseTrace(record),
     turn_metrics: serialiseTurnMetrics(record),
     recommendations,
+    ...(skillsCommit ? { skills_commit: skillsCommit } : {}),
   };
 }
 

@@ -30,6 +30,7 @@ import {
   logger,
   serialiseAgent,
   serialiseError,
+  getSkillsManager,
 } from '@a0/evals-core';
 import type { AgentType } from '@a0/evals-core';
 import { generateRunRecommendations } from '../recommendations/index.js';
@@ -121,6 +122,8 @@ async function main(): Promise<void> {
     }
     const runner = getRunner(agentType);
     const preparedEval = tools.includes('skills') ? await runner.prepareSkills(evalDef, workspace) : evalDef;
+    // Read the commit when the skills are copied: a later refresh of the shared checkout must not change it.
+    const skillsCommit = tools.includes('skills') ? getSkillsManager().getSkillsCommit() : undefined;
     const { record, resolvedModel } = await runner.run({ evalDef: preparedEval, workspace, model, tools, apiKey });
 
     const compileResult =
@@ -159,7 +162,17 @@ async function main(): Promise<void> {
     );
 
     const result = {
-      ...serialiseAgent(evalDef, record, scored, graderResults, resolvedModel, mode, tools, recommendations),
+      ...serialiseAgent(
+        evalDef,
+        record,
+        scored,
+        graderResults,
+        resolvedModel,
+        mode,
+        tools,
+        recommendations,
+        skillsCommit,
+      ),
       agent_type: agentType,
     };
 

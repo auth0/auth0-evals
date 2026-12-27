@@ -116,6 +116,7 @@ export function writeRunArtifact(dir: string, input: WriteRunArtifactInput): voi
     mode: input.mode,
     tools: input.tools,
     ...(input.agentType !== undefined ? { agentType: input.agentType } : {}),
+    ...(input.skillsCommit ? { skillsCommit: input.skillsCommit } : {}),
     createdAt: (input.createdAt ?? new Date()).toISOString(),
   };
 
